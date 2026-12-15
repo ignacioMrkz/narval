@@ -9,9 +9,7 @@
 
 There are rings with a microphone, sensors, Bluetooth and a battery for around €15. The hardware is good. What they're missing is software that brings them to life.
 
-So we took one and asked a simple question: **how far can a cheap ring go if you change the app?**
-
-Much further than it looks.
+Narval is an attempt to find out how far a cheap ring can go when you change the app.
 
 ## Platforms
 
@@ -20,71 +18,112 @@ Much further than it looks.
 | **iPhone** (iOS 18+) | Source available here, not on the App Store yet |
 | **Android** | **Coming soon** |
 
-## Pipeline
+## Architecture
 
 ```
-ring mic ─ Opus ─▶ ring flash ─ BLE ─▶ RingSync ─▶ disk queue ─▶ on-device speech ─▶ webhook
+SR116 ──BLE──▶ RingClient ──▶ RingParser ──▶ RingSync ──▶ Outbox ──▶ Transcriber ──▶ Webhook
+               CoreBluetooth  framing        state        WAV+JSON   on-device       HTTPS
+                                             machine      on disk    speech          POST
 ```
 
-- **Transport:** CoreBluetooth, with the `bluetooth-central` background mode and state restoration.
-- **Audio:** raw Opus frames decoded with Apple's built-in codec and stored as WAV.
-- **Transcription:** `SFSpeechRecognizer` with `requiresOnDeviceRecognition`. Audio never leaves the phone.
-- **Titles and summaries:** Apple's Foundation Models on iOS 26+, when available.
-- **Delivery:** HTTPS webhook, backed by a persistent queue that retries when the network returns.
-- **Health:** steps, heart rate, SpO₂ and motion-based sleep, read from the ring's history and plotted with Swift Charts.
-- **Dependencies:** no third-party libraries.
-
-## Protocol notes
-
-Everything runs over GATT service `56FF`: write to `33F3`, subscribe to `33F4`. Frames are little-endian and may span several notifications, so the parser resyncs on the magic bytes.
-
-```
-FE FC | cmd u16 | total u16 | current u16 | length u16 | payload
-```
-
-| Command | Purpose |
+| Component | Responsibility |
 |---|---|
-| `0x2F` | Recorder state, as bit flags: `0x10` started, `0x20` transferring, `0x40` ended |
-| `0x40` | Abort or clear a residual transfer |
-| `0x3D` | Number of stored recordings |
-| `0x34` | Pull a recording |
-| `0x36` | Delete the recording just pulled, with the remaining count as `u16` |
-| `0x3E` | Heartbeat, sent every 2 s during a transfer |
-| `0x1D` | Today's steps, kcal and metres |
-| `0x24` / `0x22` | Daily history: heart rate and SpO₂ / sleep |
+| `RingClient` | CoreBluetooth central, discovery, reconnection, state restoration, timers |
+| `RingParser` | Reassembles frames split or merged across notifications; resyncs on the magic bytes |
+| `RingSync` | Pure value-type state machine. Input: packets. Output: actions. No I/O |
+| `RingAudio` | Opus to 16-bit PCM WAV through `AVAudioConverter` |
+| `Outbox` | Actor-isolated persistent queue, one JSON and one WAV per note |
+| `HealthStore` | Deduplicated time series for heart rate, SpO₂, steps and sleep |
 
-An audio payload is a 6-byte timestamp followed by 40-byte Opus frames: 16 kHz, mono, 20 ms each.
+Written in Swift and SwiftUI with no third-party dependencies.
 
-## Engineering notes
+## BLE protocol
 
-**Never lose a note.** `RingSync` is a pure state machine: packets go in, actions come out, with no Bluetooth inside. A recording is deleted from the ring only after it has been written to disk. If a packet is missing, the partial file is dropped and the pull is retried.
+| | UUID |
+|---|---|
+| Service | `56FF` |
+| Write without response | `33F3` |
+| Notify | `33F4` |
+| Battery level | `180F` / `2A19` |
 
-**Recount before deleting.** You can record while an earlier note is still downloading, so the count read at the start goes stale. Narval asks again right before each `0x36`.
+### Framing
 
-**Quirks seen on real hardware:**
-- The ring ignored `0x36` for a recording that hadn't been fully transferred.
-- After a delete, it starts streaming the next recording unprompted. Requesting it again corrupts the transfer.
-- Our longest recording stopped at exactly 30 minutes: 7,500 packets, about 6 minutes to download.
+All integers are little-endian.
 
-**Animating the Dynamic Island.** Live Activities can't run custom animation loops, but they do render system-driven timers. `Parpadeo.ttf` is a font whose last digit draws a solid block when even and nothing when odd. Each of the 12 frames is masked by two timers with offset phases, and they only overlap for 1/6 s. The result is a 2-second loop at 6 fps with no app code running. The frames come from a signed distance field rendered in Metal (`tools/foca`).
+| Offset | Size | Field |
+|---|---|---|
+| 0 | 2 | Magic `FE FC` |
+| 2 | 2 | Command |
+| 4 | 2 | Total packets |
+| 6 | 2 | Current packet, 1-based |
+| 8 | 2 | Payload length |
+| 10 | n | Payload |
 
-## Build
+### Commands
 
-You need a Mac with Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+| Opcode | Payload | Description |
+|---|---|---|
+| `0x01` | 6-byte local-time epoch, `00` | Set clock |
+| `0x06` | `00 00` | Battery; reply is `[percent, charging]` |
+| `0x07` / `0x0B` | none / last byte is bpm | Start heart rate / result |
+| `0x17` / `0x18` | `01` / last byte is % | Start SpO₂ / result |
+| `0x08` | none | Stop measurement |
+| `0x1D` | none | Steps, kcal and metres for the current day |
+| `0x1E` | `startH startM endH endM enable interval` | Automatic measurement |
+| `0x22` | day offset, 0–6 | Sleep history |
+| `0x24` | day offset, 0–6 | Heart rate and SpO₂ history |
+| `0x28` | `01` press, `02` release | Button event |
+| `0x2F` | bit field | Recorder state |
+| `0x34` | none | Request a recording |
+| `0x36` | remaining count, `u16` | Delete the transferred recording |
+| `0x3D` | none | Stored recording count, `u16` |
+| `0x3E` | none | Heartbeat |
+| `0x40` | none | Abort transfer |
 
-```bash
-git clone https://github.com/ignacioMrkz/narval.git
-cd narval
-brew install xcodegen
-TEAM_ID=YOUR_APPLE_TEAM xcodegen generate
-open Anillo.xcodeproj
+`0x2F` bits: `0x10` recording started, `0x20` transfer active, `0x40` recording ended. They can be combined, since the ring records and transfers concurrently.
+
+### Payloads
+
+| Type | Layout |
+|---|---|
+| Audio (`0x34`) | `u32` timestamp, `00 00`, then N × 40-byte Opus frames (16 kHz, mono, 20 ms) |
+| Steps (`0x1D`) | `u32` timestamp, `00 00`, `u32` steps, `u16` kcal, `u16` metres |
+| Health record (`0x24`) | 14 bytes: `u32` timestamp, `00 00`, bpm, SpO₂, 6 bytes not decoded |
+| Sleep record (`0x22`) | 8 bytes per 5 min: `u32` timestamp, `00 00`, motion, state (0 asleep, 1 restless, 2 awake) |
+
+The ring stores local wall-clock time. Narval logs each UTC offset it sets, so existing records keep their absolute time after a time zone change.
+
+## Sync state machine
+
+```
+idle ──0x40, 1.2 s──▶ counting ──0x3D > 0──▶ pulling ──current == total──▶ saving
+  ▲                      ▲                                                   │
+  └──────0x3D == 0───────┤                                             written to disk
+                         └────0x36, 0.8 s──── clearing ◀──────0x3D───────────┘
 ```
 
-Replace the `app.anillo.voz116` identifiers in `project.yml` with your own. With a free Apple account, the app expires after 7 days and has to be reinstalled. Close the vendor's app first: both compete for the same recordings.
+- **Durability:** `0x36` is sent only after the WAV and its metadata have been written.
+- **Integrity:** a recording is accepted only if every packet from 1 to `total` was received. Otherwise it is discarded locally and kept on the ring.
+- **Stale counts:** the count is read again before each delete, because new recordings can be added mid-transfer. Deletion waits while the ring is recording.
+- **Idempotency:** a recording matching the last saved timestamp and frame count is not stored twice.
+- **Keep-alive:** `0x3E` every 2 s while syncing.
+- **Timeout:** 10 s without progress aborts the transfer. It is retried after 3 s, up to three times.
 
-## Webhook
+Firmware 152 behaviour the client accounts for:
 
-Set the URL and key in the app's settings. The key is stored in the iPhone's keychain.
+- `0x36` has no effect on a partially transferred recording.
+- After a delete, the next recording is streamed without a request. Sending `0x34` at that point interrupts it.
+- Throughput is about 20 packets/s, each carrying 240 ms of audio: roughly 5× real time.
+
+## Processing and delivery
+
+- **Speech:** `SFSpeechRecognizer` with `requiresOnDeviceRecognition`. Pending notes are processed shortest first, with up to three attempts.
+- **Titles and summaries:** guided generation with Foundation Models on iOS 26+, when the model is available.
+- **Storage:** files use `completeUntilFirstUserAuthentication`, so they stay accessible in the background after the first unlock.
+- **Credentials:** stored in the keychain, limited to this device.
+- **Retries:** unsent notes are retried when the network returns, a new note arrives or the app becomes active.
+
+### Webhook
 
 ```http
 POST /your-webhook
@@ -102,25 +141,52 @@ Idempotency-Key: <note id>
 }
 ```
 
-Any `2xx` response marks the note as sent.
+HTTPS is required. Any `2xx` response marks the note as sent.
 
-## Layout
+## Dynamic Island animation
+
+Live Activities do not run custom animation loops, but the system does keep timer text up to date. The animation is built on that:
+
+1. `Parpadeo.ttf` maps even digits to a solid block and odd digits to an empty glyph. A contextual substitution hides every character except the last digit, giving a 1 s on, 1 s off square wave.
+2. Each of the 12 frames is masked by the intersection of two timers. For frame *i*, their phases are *i*/6 s and (*i*+1)/6 − 1 s.
+3. Both masks are opaque together for 1/6 s in every 2 s period, so one frame is visible at a time.
+
+The result is a 6 fps loop that needs no activity updates. Frames are ray-marched from a signed distance field in a Metal compute shader (`tools/foca`).
+
+Live Activities can only be started in the foreground, so an idle one is kept ready and updated from the background.
+
+## Build
+
+You need a Mac with Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+```bash
+git clone https://github.com/ignacioMrkz/narval.git
+cd narval
+brew install xcodegen
+TEAM_ID=YOUR_APPLE_TEAM xcodegen generate
+open Anillo.xcodeproj
+```
+
+Replace the `app.anillo.voz116` identifiers in `project.yml` with your own. With a free Apple account, the app expires after 7 days and has to be reinstalled. Close the vendor's app first: both compete for the same recordings.
+
+## Repository layout
 
 | Path | Contents |
 |---|---|
-| `Sources/RingCore` | BLE client, protocol, sync state machine, audio, queue |
-| `Sources/ringcheck` | Core checks. They need a real ring capture, not included because it contains voice |
+| `Sources/RingCore` | BLE client, protocol, sync, audio, queue |
+| `Sources/ringcheck` | Core checks; require a ring capture, not included |
 | `App` | SwiftUI app |
-| `Isla` | Dynamic Island widget and timer font |
-| `tools/foca` | Seal renderer and font generator |
+| `Isla` | Live Activity extension and timer font |
+| `tools/foca` | Frame renderer and font generator |
 
 ## Known limits
 
-- Prototype, tested with **one ring** (SR116, firmware 152) and an iPhone 16 Plus.
-- Receiving notes with the phone locked still needs proper testing.
-- Recording starts and stops with four taps. Hold-to-talk didn't work on this firmware.
-- Health data is indicative only and not meant for diagnosis.
-- The interface and the dictation are in Spanish for now.
+- Tested with one SR116 (firmware 152) and an iPhone 16 Plus.
+- Delivery with the phone locked has not been fully validated.
+- Force-quitting the app stops background sync.
+- Recording is toggled with four taps. Hold-to-talk produced no ring audio on this firmware.
+- The interface and speech recognition are Spanish only.
+- Health data is indicative and not intended for diagnosis.
 
 Independent project, not affiliated with the ring's manufacturer.
 
