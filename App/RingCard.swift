@@ -10,6 +10,7 @@ struct RingCard: View {
         return switch ring.status {
         case .bluetoothOff: ("Bluetooth apagado", "antenna.radiowaves.left.and.right.slash", .secondary)
         case .unauthorized: ("Sin permiso de Bluetooth", "lock", .red)
+        case .paused: ("Anillo desconectado", "circle.slash", .secondary)
         case .searching: ("Buscando el anillo…", "magnifyingglass", .secondary)
         case .connecting: ("Esperando al anillo…", "circle.dotted", .secondary)
         case .ready: ("Anillo conectado", "circle.circle.fill", .green)
@@ -20,7 +21,10 @@ struct RingCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            header
+            Button(action: toggle) { header.contentShape(.rect) }
+                .buttonStyle(.plain).allowsHitTesting(canToggle)
+                .accessibilityHint(canToggle && hint == nil ? "Desconecta el anillo" : "")
+                .sensoryFeedback(.impact, trigger: ring.status == .paused)
             if let start = ring.recordingSince { recording(start) }
             if let d = ring.download { downloading(d) }
         }
@@ -30,12 +34,31 @@ struct RingCard: View {
         } message: { Text("Primero tiene que terminar de bajar: el anillo no deja borrarla antes.") }
     }
 
+    /// Tocar el estado suelta el anillo o lo vuelve a buscar. Nunca a mitad de una nota.
+    private var canToggle: Bool { [.ready, .searching, .connecting, .paused, .bluetoothOff, .unauthorized].contains(ring.status) }
+    private func toggle() {
+        switch ring.status {
+        case .paused: ring.reconnect()
+        case .bluetoothOff: ring.askForBluetooth()
+        case .unauthorized: if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) }
+        default: ring.disconnect()
+        }
+    }
+    private var hint: String? {
+        switch ring.status {
+        case .paused: "Toca para conectar"
+        case .bluetoothOff: "Toca para activarlo"
+        case .unauthorized: "Toca para dar permiso en Ajustes"
+        default: nil
+        }
+    }
+
     private func recording(_ start: Date) -> some View {
         TimelineView(.periodic(from: start, by: 1)) { t in
             let s = max(0, Int(t.date.timeIntervalSince(start)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(clock(s)).font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(.red)
-                Text(s < 120 ? "Da 4 toques para parar" : "Sigue grabando. Da 4 toques para parar")
+                Text(s < 120 ? "Mantén pulsado para parar" : "Sigue grabando. Mantén pulsado para parar")
                     .font(.caption).foregroundStyle(s < 120 ? Color.secondary : .orange)
             }
         }
@@ -81,10 +104,11 @@ struct RingCard: View {
                 .symbolEffect(.pulse, isActive: ring.status == .recording || ring.status == .syncing)
             VStack(alignment: .leading, spacing: 2) {
                 Text(label.0).font(.headline)
+                if let hint { Text(hint).font(.caption).foregroundStyle(.secondary) }
                 if let e = ring.lastError { Text(e).font(.caption).foregroundStyle(.orange) }
             }
             Spacer()
-            if let b = ring.battery { batteryView(b) }
+            if let b = ring.battery, ring.status != .paused { batteryView(b) }
         }
         .accessibilityElement(children: .combine)
     }

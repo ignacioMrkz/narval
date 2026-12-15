@@ -59,16 +59,20 @@ struct NoteDetail: View {
 
     @ViewBuilder private func delivery(_ note: Note) -> some View {
         if note.text?.isEmpty == false {
-            Group {
-                if note.status == .sent { Label("Enviada a tu bot", systemImage: "paperplane.fill") }
-                else if model.webhook == nil { Label("Guardada solo en este iPhone", systemImage: "iphone") }
-                else {
-                    HStack {
-                        Label(note.lastError ?? "Sin enviar a tu bot", systemImage: "paperplane")
-                        Spacer()
-                        Button("Enviar") { Task { await model.retry(note) } }
+            let bots = Destination.allCases.filter { $0.webhook != nil || note.deliveredTo.contains($0) }
+            VStack(alignment: .leading, spacing: 12) {
+                if bots.isEmpty { Label("Guardada solo en este iPhone", systemImage: "iphone") }
+                ForEach(bots) { d in
+                    if note.deliveredTo.contains(d) { Label("Enviada a \(d.name)", systemImage: "paperplane.fill") }
+                    else {
+                        HStack {
+                            Label("Sin enviar a \(d.name)", systemImage: "paperplane")
+                            Spacer()
+                            Button(note.lastError == nil ? "Enviar" : "Reintentar") { Task { await model.send(note, to: d) } }
+                        }
                     }
                 }
+                if let e = note.lastError { Label(e, systemImage: "exclamationmark.circle.fill").foregroundStyle(.red) }
             }
             .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
         }

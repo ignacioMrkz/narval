@@ -1,5 +1,6 @@
 import RingCore
 import AudioToolbox
+import BackgroundTasks
 import SwiftUI
 import UserNotifications
 
@@ -19,8 +20,20 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     @MainActor lazy var model = AppModel()
     func application(_ a: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        SendFailure.register()
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: SendFailure.taskID, using: .main) { [weak self] task in
+            MainActor.assumeIsolated {
+                RingLog.add("reintento en segundo plano")
+                let work = Task { await self?.model.process(); task.setTaskCompleted(success: true) }
+                task.expirationHandler = { work.cancel() }
+            }
+        }
         _ = model
         return true
+    }
+
+    func userNotificationCenter(_ c: UNUserNotificationCenter, didReceive r: UNNotificationResponse) async {
+        if r.actionIdentifier == SendFailure.retry { await model.retryFailed() }
     }
 
     /// Con la app abierta iOS no ensena avisos si no se pide.

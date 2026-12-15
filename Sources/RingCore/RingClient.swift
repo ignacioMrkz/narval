@@ -4,14 +4,13 @@ import Foundation
 /// Conexion con el anillo. iOS puede despertar la app por Bluetooth aunque este bloqueado o cerrada por el sistema.
 @MainActor
 public final class RingClient: NSObject, ObservableObject {
-    public enum Status: Equatable { case bluetoothOff, unauthorized, searching, connecting, ready, recording, syncing }
+    public enum Status: Equatable { case bluetoothOff, unauthorized, paused, searching, connecting, ready, recording, syncing }
     @Published public private(set) var status = Status.searching { didSet { if status != oldValue { RingLog.add("estado \(status)") } } }
     @Published public private(set) var battery: Int?
     @Published public private(set) var charging = false {
         didSet { if charging != oldValue { chargingSince = charging ? Date() : nil } }
     }
     @Published public private(set) var chargingSince: Date?
-    private var standardBattery: CBCharacteristic?
     private var batteryTimer: Timer?
     @Published public private(set) var holding = false
     @Published public private(set) var lastError: String?
@@ -51,7 +50,6 @@ public final class RingClient: NSObject, ObservableObject {
     public var onRecording: ((Recording) async -> Bool)?
 
     private static let service = CBUUID(string: "56FF"), hid = CBUUID(string: "1812")
-    private static let batteryService = CBUUID(string: "180F"), batteryLevel = CBUUID(string: "2A19")
     private static let write = CBUUID(string: "33F3"), notify = CBUUID(string: "33F4")
     private static let savedID = "ringPeripheralID"
     private var central: CBCentralManager!
@@ -75,15 +73,92 @@ public final class RingClient: NSObject, ObservableObject {
         central = CBCentralManager(delegate: self, queue: .main, options: options)
     }
 
+    /// Pide que 1 y 2 toques no manden ordenes de mando. El firmware 152 lo confirma, pero enlazado sigue moviendo el volumen.
+    private func sendTapRemote() {
+        guard writer != nil else { return }
+        send(RingPacket(cmd: RingCommand.tapRemote, data: Data([0])))
+    }
+
+    /// Mantener = grabar, soltar = parar. Sin confirmar que el firmware 152 acepte empezar (0x30 [9]).
+    private var askedToRecord: Date?
+    private var startedByHold = false
+
+    private func holdChanged(_ down: Bool) {
+        guard writer != nil else { return }  // avisos atrasados de antes de conectar
+        if down {
+            if recordingSince != nil { stopRecording(); return }
+            askedToRecord = Date()
+            RingLog.add("empezar al mantener pulsado")
+            send(RingPacket(cmd: 0x30, data: Data([9, 0])))
+        } else if startedByHold { stopRecording() }
+    }
+
+    private func recordingChanged(_ on: Bool) {
+        startedByHold = on && askedToRecord.map { Date().timeIntervalSince($0) < 2 } == true
+        askedToRecord = nil
+        if startedByHold {
+            RingLog.add("el anillo graba al mantener pulsado")
+            if !holding { stopRecording() }  // ya se habia soltado
+        }
+    }
+
+    /// Mantener pulsado mientras graba termina la nota. Un toque suelto no sirve: el anillo no avisa de el.
+    private func stopRecording() {
+        guard let start = recordingSince else { return }
+        RingLog.add("parar al mantener pulsado")
+        send(RingPacket(cmd: 0x3F))
+        let g = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            guard let self, g == self.generation, self.recordingSince == start else { return }
+            RingLog.add("3f no ha parado; pruebo 30 [10]")
+            self.send(RingPacket(cmd: 0x30, data: Data([10, 0])))
+        }
+    }
+
+    /// Suelta el anillo para usarlo con otro aparato. Se recuerda hasta pulsar "Conectar".
+    public private(set) var paused: Bool {
+        get { UserDefaults.standard.bool(forKey: "ringPaused") }
+        set { UserDefaults.standard.set(newValue, forKey: "ringPaused") }
+    }
+
+    public func disconnect() {
+        guard !sync.isBusy, recordingSince == nil else { return }
+        RingLog.add("desconectado a mano")
+        paused = true
+        release()
+    }
+
+    /// Una app no puede encender el Bluetooth: esto hace que iOS ensene su propia ventana para activarlo.
+    private var powerPrompt: CBCentralManager?
+    public func askForBluetooth() {
+        RingLog.add("pedir Bluetooth")
+        powerPrompt = CBCentralManager(delegate: nil, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: true])
+    }
+
+    public func reconnect() {
+        RingLog.add("conectar a mano")
+        paused = false; lastError = nil; retries = 0
+        connect()
+    }
+
+    private func release() {
+        if central.state == .poweredOn {
+            central.stopScan()
+            if let ring { central.cancelPeripheralConnection(ring) }
+        }
+        dropped()
+        lastError = nil; status = .paused
+    }
+
     public func syncNow() {
         lastError = nil; retries = 0
         if writer != nil { run(sync.start()) } else { connect() }
     }
 
     private func connect() {
-        guard central?.state == .poweredOn else { return }
+        guard central?.state == .poweredOn, !paused else { return }
         if let ring {
-            if ring.state == .connected { ring.delegate = self; ring.discoverServices([Self.service, Self.batteryService]) }
+            if ring.state == .connected { ring.delegate = self; ring.discoverServices([Self.service]) }
             else { status = .connecting; central.connect(ring) }  // sin caducidad: iOS conecta al reaparecer
             return
         }
@@ -132,8 +207,10 @@ public final class RingClient: NSObject, ObservableObject {
                     guard g == self.generation else { return }  // desconectado: no borrar a ciegas
                     self.run(self.sync.saved(ok: ok))
                 }
-            case .recording(let on): status = on ? .recording : .ready; recordingSince = on ? Date() : nil
-            case .button(let down): holding = down
+            case .recording(let on): status = on ? .recording : .ready; recordingSince = on ? Date() : nil; recordingChanged(on)
+            case .button(let down):
+                holding = down
+                holdChanged(down)
             case .failed(let why): failed(why)
             case .idle: DispatchQueue.main.async { [weak self] in self?.refreshHealth() }
             }
@@ -259,7 +336,7 @@ public final class RingClient: NSObject, ObservableObject {
         if measuring != nil { measureTimer?.invalidate(); measuring = nil; measureError = "Se ha perdido la conexión con el anillo" }
         historyTimer?.invalidate(); historyStep = nil
         generation += 1
-        writer = nil; standardBattery = nil; holding = false; recordingSince = nil; download = nil; charging = false
+        writer = nil; askedToRecord = nil; startedByHold = false; holding = false; recordingSince = nil; download = nil; charging = false
         batteryTimer?.invalidate(); batteryTimer = nil
         parser = RingParser()
         sync.disconnected()
@@ -276,7 +353,7 @@ extension RingClient: @preconcurrency CBCentralManagerDelegate, @preconcurrency 
 
     public func centralManagerDidUpdateState(_ c: CBCentralManager) {
         switch c.state {
-        case .poweredOn: connect()
+        case .poweredOn: if paused { release() } else { connect() }
         case .unauthorized: status = .unauthorized
         default: dropped(); status = .bluetoothOff
         }
@@ -287,11 +364,13 @@ extension RingClient: @preconcurrency CBCentralManagerDelegate, @preconcurrency 
     }
 
     public func centralManager(_ c: CBCentralManager, didConnect p: CBPeripheral) {
+        if paused { c.cancelPeripheralConnection(p); return }
         p.delegate = self
-        p.discoverServices([Self.service, Self.batteryService])
+        p.discoverServices([Self.service])
     }
 
     public func centralManager(_ c: CBCentralManager, didFailToConnect p: CBPeripheral, error: Error?) {
+        if paused { return }
         lastError = error?.localizedDescription
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.connect() }
     }
@@ -302,17 +381,12 @@ extension RingClient: @preconcurrency CBCentralManagerDelegate, @preconcurrency 
     }
 
     public func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
-        if let b = p.services?.first(where: { $0.uuid == Self.batteryService }) { p.discoverCharacteristics([Self.batteryLevel], for: b) }
+        // Solo el canal propio: tocar los servicios estandar puede hacer que iOS pida enlazar el anillo.
         guard let s = p.services?.first(where: { $0.uuid == Self.service }) else { return }
         p.discoverCharacteristics([Self.write, Self.notify], for: s)
     }
 
     public func peripheral(_ p: CBPeripheral, didDiscoverCharacteristicsFor s: CBService, error: Error?) {
-        if s.uuid == Self.batteryService {
-            standardBattery = s.characteristics?.first
-            if let standardBattery { p.readValue(for: standardBattery); p.setNotifyValue(true, for: standardBattery) }
-            return
-        }
         writer = s.characteristics?.first { $0.uuid == Self.write }
         if let n = s.characteristics?.first(where: { $0.uuid == Self.notify }) {
             if n.isNotifying { ready() } else { p.setNotifyValue(true, for: n) }  // ya activo si iOS restauro la app
@@ -326,13 +400,13 @@ extension RingClient: @preconcurrency CBCentralManagerDelegate, @preconcurrency 
         RingClock.noteSet()
         send(RingClock.packet())  // sin la app del fabricante, nadie mas le pone la hora
         sendAutoMeasure()
+        sendTapRemote()
         send(RingPacket(cmd: RingCommand.battery, data: Data([0, 0])))
         batteryTimer?.invalidate()
         batteryTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, !self.sync.isBusy else { return }
                 self.send(RingPacket(cmd: RingCommand.battery, data: Data([0, 0])))
-                if let b = self.standardBattery { self.ring?.readValue(for: b) }
             }
         }
         run(sync.start())  // recoge lo que se grabo lejos del movil
@@ -344,7 +418,6 @@ extension RingClient: @preconcurrency CBCentralManagerDelegate, @preconcurrency 
     }
 
     public func peripheral(_ p: CBPeripheral, didUpdateValueFor ch: CBCharacteristic, error: Error?) {
-        if ch.uuid == Self.batteryLevel { RingLog.add("bateria estandar: \(ch.value?.first.map(String.init) ?? "nada") \(error?.localizedDescription ?? "")") }
         guard ch.uuid == Self.notify, let v = ch.value else { return }
         for packet in parser.feed(v) {
             switch packet.cmd {

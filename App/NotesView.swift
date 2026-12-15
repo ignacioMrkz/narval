@@ -67,7 +67,7 @@ struct NotesView: View {
             ForEach(groups, id: \.day) { group in
                 Section(dayTitle(group.day)) {
                     ForEach(group.notes) { note in
-                        NavigationLink(value: note.id) { NoteRow(note: note) }
+                        NavigationLink(value: note.id) { NoteRow(note: note, failed: model.failed.contains { $0.id == note.id }, sending: model.sending.contains(note.id)) { Task { await model.resend([note.id]) } } }
                             .swipeActions(edge: .trailing) {
                                 Button("Eliminar", systemImage: "trash", role: .destructive) { bin([note.id]) }
                             }
@@ -136,6 +136,8 @@ struct NotesView: View {
 
 struct NoteRow: View {
     let note: Note
+    var failed = false, sending = false
+    var resend: () -> Void = {}
 
     private var preview: String? {
         if let s = note.summary, !s.isEmpty { return s }
@@ -143,6 +145,18 @@ struct NoteRow: View {
     }
 
     var body: some View {
+        HStack(spacing: 8) {
+            details.frame(maxWidth: .infinity, alignment: .leading)
+            if sending { ProgressView().frame(width: 44, height: 44) }
+            else if failed {
+                // Como en WhatsApp: exclamacion roja, y al tocarla se envia otra vez.
+                Button(action: resend) { Image(systemName: "exclamationmark.circle.fill").font(.title2).foregroundStyle(.red).frame(width: 44, height: 44).contentShape(.rect) }
+                    .buttonStyle(.borderless).accessibilityLabel("No enviada. Enviar de nuevo")
+            }
+        }
+    }
+
+    private var details: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(note.displayTitle).font(.headline).lineLimit(2)
                 .foregroundStyle(note.isSilent ? .secondary : .primary)
@@ -152,8 +166,8 @@ struct NoteRow: View {
                 Text("·")
                 Text(Duration.seconds(note.duration.rounded()), format: .time(pattern: .minuteSecond))
                 if note.text == nil && !note.isSilent { Text(note.lastError == nil ? "· Transcribiendo…" : "· Sin transcribir") }
-                if note.status == .sent { Image(systemName: "paperplane.fill").accessibilityLabel("Enviada") }
-                else if note.status == .needsSend, note.lastError != nil { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange).accessibilityLabel("Sin enviar") }
+                if failed { Text("· No enviada").foregroundStyle(.red) }
+                else if note.status == .sent { Image(systemName: "paperplane.fill").accessibilityLabel("Enviada") }
             }
             .font(.caption).foregroundStyle(.secondary)
         }

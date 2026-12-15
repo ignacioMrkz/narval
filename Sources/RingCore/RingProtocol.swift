@@ -12,6 +12,7 @@ public enum RingCommand {
     public static let heartbeat: UInt16 = 0x3E
     public static let stopTransfer: UInt16 = 0x40
     public static let battery: UInt16 = 0x06
+    public static let tapRemote: UInt16 = 0x3B  // [1] los toques mandan ordenes de mando al movil, [0] no
 }
 
 public struct RingPacket: Equatable, Sendable {

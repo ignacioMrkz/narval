@@ -56,7 +56,7 @@ private struct Words: View {
         Text(state.recordingSince != nil ? "Te escucho" : "Trayendo tu nota").font(.headline)
         if state.recordingSince != nil {
             Clock(state: state).font(.title2.bold())
-            Text("4 toques para parar").font(.caption).foregroundStyle(.secondary)
+            Text("Mantén pulsado para parar").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

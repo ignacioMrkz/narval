@@ -26,7 +26,8 @@ targets:
         CFBundleDisplayName: Narval
         UILaunchScreen: {}
         NSSupportsLiveActivities: true
-        UIBackgroundModes: [bluetooth-central]
+        UIBackgroundModes: [bluetooth-central, fetch]
+        BGTaskSchedulerPermittedIdentifiers: [app.anillo.reintento]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSBluetoothAlwaysUsageDescription: Para recibir las notas de voz de tu anillo.
         NSSpeechRecognitionUsageDescription: Para convertir tus notas en texto dentro del iPhone.

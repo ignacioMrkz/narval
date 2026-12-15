@@ -102,4 +102,53 @@ check(stored.count == 1 && stored[0].text == "prueba" && stored[0].status == .ne
 check(Webhook(url: "http://x.com", secret: nil) == nil, "rechaza webhooks sin https")
 let req = try Webhook(url: "https://example.com/h", secret: "k")!.request(for: note)
 check(req.value(forHTTPHeaderField: "Authorization") == "Bearer k" && req.httpBody != nil, "peticion del webhook")
+
+// Dos bots: uno, otro o los dos
+let t0 = note.recordedAt, on = t0.addingTimeInterval(-60), late = t0.addingTimeInterval(60)
+check(note.pending([:]).isEmpty, "sin bots no se envia")
+check(note.pending([.grok: on]) == [.grok] && note.pending([.mausbot: on]) == [.mausbot], "solo al elegido")
+check(note.pending([.grok: on, .mausbot: on]) == [.grok, .mausbot], "a los dos")
+var half = note; half.markDelivered(.grok)
+check(half.pending([.grok: on, .mausbot: on]) == [.mausbot], "si uno falla, solo se repite ese")
+var old = note; old.status = .sent
+check(old.pending([.grok: on, .mausbot: late]).isEmpty, "las enviadas antes a Grok no se repiten")
+old.requested = [.mausbot]
+check(old.pending([:]) == [.mausbot], "a mano se puede enviar una antigua")
+old.markDelivered(.mausbot)
+check(old.deliveredTo == [.grok, .mausbot] && old.pending([.grok: on, .mausbot: on]).isEmpty, "quedan apuntados los dos")
+var bad = note; bad.lastError = "sin red"
+check(bad.hasFailed([.grok: on]) && !bad.hasFailed([:]), "cuenta como fallida solo si el bot sigue activo")
+bad.markDelivered(.grok)
+check(!bad.hasFailed([.grok: on]) && bad.hasFailed([.grok: on, .mausbot: on]), "deja de contar cuando llega a todos")
+var tries = note; var clock = t0
+check(tries.isDue(clock), "una nota nueva sale ya")
+for (i, wait) in [15.0, 900, 7200].enumerated() {
+    tries.markFailed("sin red", now: clock)
+    check(!tries.isDue(clock.addingTimeInterval(wait - 1)) && tries.isDue(clock.addingTimeInterval(wait)), "reintento \(i + 1) a los \(Int(wait)) s")
+    clock = clock.addingTimeInterval(wait)
+}
+tries.markFailed("sin red", now: clock)
+check(!tries.isDue(clock.addingTimeInterval(1e6)) && tries.hasFailed([.grok: on]), "despues solo a mano, sigue marcada")
+tries.clearFailure()
+check(tries.isDue(clock) && !tries.hasFailed([.grok: on]), "al llegar se quita la marca")
+var gone = note; gone.deletedAt = Date()
+check(gone.pending([.grok: on]).isEmpty, "lo borrado no se envia")
+let legacy = try JSONDecoder().decode(Note.self, from: Data(#"{"id":"\#(UUID())","recordedAt":0,"duration":1,"text":"a","status":"sent","attempts":0,"sendAnyway":true}"#.utf8))
+check(legacy.deliveredTo == [.grok], "lee las notas guardadas por versiones anteriores")
+let cmd = """
+curl -X POST "https://m.example.ts.net/hooks/api/bots/b1/messages" \\
+  -H "Authorization: Bearer omb_K-1.x" \\
+  -H "Content-Type: application/json" -d '{"message": "Hello"}'
+"""
+for c in [cmd, cmd.replacingOccurrences(of: "\n", with: " ")] {
+    let p = Webhook.parse(command: c)
+    check(p?.url == "https://m.example.ts.net/hooks/api/bots/b1/messages" && p?.secret == "omb_K-1.x", "saca direccion y clave del comando")
+}
+check(Webhook.parse(command: "https://example.com/h") == nil, "una URL sola se queda como esta")
+let hook = Webhook(url: "https://example.com/h", secret: "k", kind: .mausbot)!
+func body(_ n: Note) throws -> [String: Any] { try JSONSerialization.jsonObject(with: hook.request(for: n).httpBody!) as! [String: Any] }
+let mb = try body(note)
+check(mb["message"] as? String == "prueba" && mb["wait"] as? Int == 2 && mb.count == 2, "formato de MausBot")
+var long = note; long.text = String(repeating: "a", count: 30_000)
+check((try body(long)["message"] as! String).utf16.count <= 20_000, "respeta el limite de MausBot")
 print("TODO OK")

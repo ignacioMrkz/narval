@@ -14,8 +14,39 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
     /// Version de las instrucciones con que se hizo el titulo, para rehacerlo si mejoran.
     public var titleVersion: Int?
     public var deletedAt: Date?
-    /// Pedida a mano: se envia aunque sea anterior a conectar el bot.
-    public var sendAnyway: Bool?
+    /// Bots que ya la tienen. Las notas antiguas no lo guardaban: si constan enviadas, fue a Grok Bot.
+    public var delivered: [Destination]?
+    /// Pedida a mano para estos bots, aunque sea anterior a conectarlos o esten apagados.
+    public var requested: [Destination]?
+
+    /// Ya se aviso de que no salia, para no repetir el aviso en cada reintento.
+    public var warned: Bool?
+
+    /// Reintentos automaticos: a los 15 s, 15 min y 2 h. Luego solo a mano.
+    public static let retryDelays: [TimeInterval] = [15, 900, 7200]
+    public var failures: Int?
+    public var nextTry: Date?
+    public func isDue(_ now: Date = Date()) -> Bool { (failures ?? 0) == 0 || nextTry.map { $0 <= now } == true }
+    public mutating func markFailed(_ why: String, now: Date = Date()) {
+        let f = failures ?? 0
+        lastError = why; failures = f + 1
+        nextTry = f < Self.retryDelays.count ? now.addingTimeInterval(Self.retryDelays[f]) : nil
+    }
+    public mutating func clearFailure() { lastError = nil; failures = nil; nextTry = nil; warned = nil }
+
+    public var deliveredTo: [Destination] { delivered ?? (status == .sent ? [.grok] : []) }
+    /// `active`: bots encendidos y desde cuando reciben notas.
+    public func pending(_ active: [Destination: Date]) -> [Destination] {
+        guard deletedAt == nil, text?.isEmpty == false else { return [] }
+        return Destination.allCases.filter { d in
+            guard !deliveredTo.contains(d) else { return false }
+            return requested?.contains(d) == true || active[d].map { recordedAt >= $0 } == true
+        }
+    }
+    public func hasFailed(_ active: [Destination: Date]) -> Bool { lastError != nil && !pending(active).isEmpty }
+    public mutating func markDelivered(_ d: Destination) {
+        delivered = deliveredTo + [d]; requested?.removeAll { $0 == d }; status = .sent
+    }
 
     public var isSilent: Bool { text?.isEmpty == true || (text == nil && lastError == "No speech detected") }
     public var displayTitle: String {
@@ -78,12 +109,26 @@ public actor Outbox {
     }
 }
 
+public enum Destination: String, Codable, CaseIterable, Sendable, Identifiable {
+    case grok, mausbot
+    public var id: String { rawValue }
+    public var name: String { self == .grok ? "Grok Bot" : "MausBot" }
+}
+
 public struct Webhook: Sendable {
     public let url: URL
     public let secret: String?
-    public init?(url: String, secret: String?) {
+    public let kind: Destination
+    public init?(url: String, secret: String?, kind: Destination = .grok) {
         guard let u = URL(string: url), u.scheme == "https", u.host != nil else { return nil }
-        self.url = u; self.secret = secret
+        self.url = u; self.secret = secret; self.kind = kind
+    }
+
+    /// MausBot da un comando curl con la direccion y la clave dentro: se puede pegar entero.
+    public static func parse(command: String) -> (url: String, secret: String)? {
+        guard let u = command.firstMatch(of: #/https?://[^\s"'\\]+/#),
+              let k = command.firstMatch(of: #/Bearer\s+([^\s"'\\]+)/#) else { return nil }
+        return (String(u.0), String(k.1))
     }
 
     public static func test() -> Note {
@@ -91,16 +136,26 @@ public struct Webhook: Sendable {
              status: .needsSend, attempts: 0, lastError: nil)
     }
 
-    public func request(for n: Note) throws -> URLRequest {
-        struct Body: Encodable { let id, text, context, source: String; let recordedAt: Date; let duration: Double }
-        var r = URLRequest(url: url, timeoutInterval: 30)
+    /// `wait`: segundos que MausBot espera a tener la respuesta antes de contestar "working".
+    public func request(for n: Note, wait: Int = 2) throws -> URLRequest {
+        var r = URLRequest(url: url, timeoutInterval: 30 + Double(wait))
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
         r.setValue(n.id.uuidString, forHTTPHeaderField: "Idempotency-Key")
         if let secret, !secret.isEmpty { r.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization") }
         let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
-        r.httpBody = try e.encode(Body(id: n.id.uuidString, text: n.text ?? "", context: n.text ?? "", source: "narval",
-                                       recordedAt: n.recordedAt, duration: n.duration))
+        let text = n.text ?? ""
+        switch kind {
+        case .grok:
+            struct Body: Encodable { let id, text, context, source: String; let recordedAt: Date; let duration: Double }
+            r.httpBody = try e.encode(Body(id: n.id.uuidString, text: text, context: text, source: "narval",
+                                           recordedAt: n.recordedAt, duration: n.duration))
+        case .mausbot:
+            struct Body: Encodable { let message: String; let wait: Int }
+            // MausBot admite 20.000 caracteres por mensaje.
+            let message = text.utf16.count <= 20_000 ? text : String(text.prefix(19_000)) + "\n\n[Nota recortada: está completa en Narval]"
+            r.httpBody = try e.encode(Body(message: message, wait: wait))
+        }
         return r
     }
 }

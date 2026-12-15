@@ -1,3 +1,5 @@
+import AVFoundation
+import BackgroundTasks
 import Combine
 import Network
 import RingCore
@@ -18,6 +20,9 @@ final class AppModel: ObservableObject {
     private var bag = Set<AnyCancellable>()
     private let network = NWPathMonitor()
     private var working = false, workAgain = false
+    private var retryTask: Task<Void, Never>?
+    @Published private(set) var sending = Set<UUID>()
+    var failed: [Note] { let a = active; return notes.filter { $0.hasFailed(a) } }
 
     init() {
         let dir = URL.applicationSupportDirectory.appending(path: Demo.on ? "DemoNotas" : "Notas")
@@ -43,7 +48,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    var webhook: Webhook? { Webhook(url: Keychain.get("webhookURL") ?? "", secret: Keychain.get("webhookSecret")) }
+    /// Bots encendidos y conectados, con la fecha desde la que reciben notas.
+    var active: [Destination: Date] {
+        var out: [Destination: Date] = [:]
+        for d in Destination.allCases where d.isOn && d.webhook != nil { out[d] = d.since }
+        return out
+    }
 
     func askPermissions() async {
         if Demo.on { return }
@@ -65,7 +75,7 @@ final class AppModel: ObservableObject {
         trash = all.filter { $0.deletedAt != nil }.sorted { $0.deletedAt! > $1.deletedAt! }
     }
 
-    func bin(_ ids: [UUID]) async { await each(ids) { $0.deletedAt = Date() } }
+    func bin(_ ids: [UUID]) async { ids.forEach(SendFailure.clear); await each(ids) { $0.deletedAt = Date() } }
     func restore(_ ids: [UUID]) async { await each(ids) { $0.deletedAt = nil }; await process() }
     func erase(_ ids: [UUID]) async {
         for id in ids { do { try await outbox.remove(id) } catch { self.error = error.localizedDescription } }
@@ -82,8 +92,12 @@ final class AppModel: ObservableObject {
         if n.text?.isEmpty != false { n.text = nil; n.status = .needsText } else { n.status = .needsSend }
         n.attempts = 0; n.lastError = nil
         await save(n)
-        await each([n.id]) { $0.sendAnyway = true }
         await process()
+    }
+
+    func send(_ note: Note, to d: Destination) async {
+        await each([note.id]) { $0.requested = ($0.requested ?? []).filter { $0 != d } + [d] }
+        await resend([note.id])
     }
 
     /// Transcribe y envia todo lo pendiente. Se puede llamar siempre: si ya trabaja, repite al acabar.
@@ -95,13 +109,47 @@ final class AppModel: ObservableObject {
         defer { working = false; UIApplication.shared.endBackgroundTask(bg) }
         repeat {
             workAgain = false
-            for n in await outbox.all().sorted(by: { $0.duration < $1.duration }) where n.status != .sent && n.deletedAt == nil { await advance(n) }
+            for n in await outbox.all().sorted(by: { $0.duration < $1.duration }) where n.deletedAt == nil && (n.status == .needsText || !n.pending(active).isEmpty && n.isDue()) { await advance(n) }
             for n in await outbox.all() where n.titleVersion != Describer.version && n.deletedAt == nil && n.text?.isEmpty == false && described.insert(n.id).inserted {
                 guard let d = await Describer.describe(n.text ?? "") else { continue }
                 await each([n.id]) { $0.title = d.title; $0.summary = d.summary; $0.titleVersion = Describer.version }
             }
         } while workAgain
+        scheduleRetry()
     }
+
+    /// Despierta para la nota que antes toque. Con la app dormida, iOS decide el momento exacto.
+    private func scheduleRetry() {
+        retryTask?.cancel(); retryTask = nil
+        guard let next = failed.compactMap(\.nextTry).min() else { BGTaskScheduler.shared.cancelAllTaskRequests(); return }
+        let wait = max(1, next.timeIntervalSinceNow)
+        // El primero cabe en el rato que iOS deja a la app en segundo plano.
+        var bg = UIBackgroundTaskIdentifier.invalid
+        let end: @MainActor @Sendable () -> Void = { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg); bg = .invalid } }
+        if wait <= 16 { bg = UIApplication.shared.beginBackgroundTask(expirationHandler: end) }
+        else {
+            let r = BGAppRefreshTaskRequest(identifier: SendFailure.taskID)
+            r.earliestBeginDate = next
+            do { try BGTaskScheduler.shared.submit(r) } catch { RingLog.add("reintento en segundo plano: \(error.localizedDescription)") }
+        }
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            if !Task.isCancelled, let self {
+                self.retryTask = nil  // process() programa el siguiente; que no se cancele a si mismo
+                await self.process()
+            }
+            end()
+        }
+    }
+
+    /// A mano: se envia ya, y si vuelve a fallar empieza otra vez el calendario.
+    func resend(_ ids: [UUID]) async {
+        sending.formUnion(ids)
+        await each(ids) { $0.failures = nil; $0.nextTry = nil }
+        await process()
+        sending.subtract(ids)
+    }
+    func retryFailed() async { await resend(failed.map(\.id)) }
 
     private func advance(_ note: Note) async {
         var n = note
@@ -116,31 +164,71 @@ final class AppModel: ObservableObject {
             RingLog.add("texto de nota de \(n.duration) s: \(n.lastError ?? "bien")")
             await save(n)
         }
-        let since = UserDefaults.standard.object(forKey: "webhookSince") as? Date ?? .distantPast
-        guard n.status == .needsSend, n.text?.isEmpty == false, let webhook, n.sendAnyway == true || n.recordedAt >= since else { return }
-        do {
-            try await Self.post(n, to: webhook)
-            n.status = .sent; n.lastError = nil
-            notify(n.text ?? "")
-        } catch { n.lastError = error.localizedDescription; n.attempts += 1 }
-        await save(n)
+        var sent: [String] = [], failed: [String] = []
+        for d in n.pending(active) {
+            guard let webhook = d.webhook else { continue }
+            do {
+                _ = try await Self.post(n, to: webhook)
+                // Se apunta tras cada envio: si el otro bot falla, este no la recibe dos veces.
+                await each([n.id]) { $0.markDelivered(d) }
+                sent.append(d.name)
+            } catch {
+                RingLog.add("envio a \(d.name) fallido: \((error as NSError).domain) \((error as NSError).code)")
+                failed.append("\(d.name): \(error.localizedDescription)")
+            }
+        }
+        guard !sent.isEmpty || !failed.isEmpty else { return }
+        let problem = failed.isEmpty ? nil : failed.joined(separator: "\n")
+        await each([n.id]) { if let problem { $0.markFailed(problem); $0.warned = true } else { $0.clearFailure() } }
+        if problem == nil { SendFailure.clear(n.id) }
+        else if n.warned != true { SendFailure.warn(n, bots: n.pending(active).filter { !sent.contains($0.name) }.map(\.name)) }
+        if !sent.isEmpty { notify(n.text ?? "", to: sent.joined(separator: " y ")) }
     }
 
-    static func post(_ n: Note, to webhook: Webhook) async throws {
-        let (_, response) = try await URLSession.shared.data(for: webhook.request(for: n))
+    /// Devuelve la respuesta del bot, si la da en el momento (solo MausBot).
+    static func post(_ n: Note, to webhook: Webhook, wait: Int = 2) async throws -> String? {
+        let (data, response) = try await URLSession.shared.data(for: webhook.request(for: n, wait: wait))
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        RingLog.add("envio al bot: \(code)")
-        guard (200..<300).contains(code) else { throw SendError.http(code) }
+        RingLog.add("envio a \(webhook.kind.name): \(code)")
+        guard (200..<300).contains(code) else { throw SendError.http(code, webhook.kind) }
+        guard webhook.kind == .mausbot else { return nil }
+        // Una web cualquiera tambien responde 200: MausBot siempre devuelve el hilo.
+        struct Answer: Decodable { let reply: String?; let thread: String }
+        guard let a = try? JSONDecoder().decode(Answer.self, from: data) else { throw SendError.notMausBot }
+        return a.reply
     }
 
     private func save(_ n: Note) async {
         await each([n.id]) { $0.text = n.text; $0.status = n.status; $0.attempts = n.attempts; $0.lastError = n.lastError }
     }
 
-    private func notify(_ text: String) {
+    private func notify(_ text: String, to bots: String) {
         let c = UNMutableNotificationContent()
-        c.title = "Idea enviada"; c.body = text
+        c.title = "Idea enviada a \(bots)"; c.body = text
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+    }
+}
+
+/// El aviso sale un minuto despues del primer fallo, aunque iOS haya dormido la app, y se anula si la nota sale antes.
+enum SendFailure {
+    static let category = "envio-fallido", retry = "reintentar", taskID = "app.anillo.reintento"
+    private static func key(_ id: UUID) -> String { "fallo-\(id)" }
+
+    static func register() {
+        let action = UNNotificationAction(identifier: retry, title: "Reintentar", options: [])
+        UNUserNotificationCenter.current().setNotificationCategories([.init(identifier: category, actions: [action], intentIdentifiers: [])])
+    }
+    static func warn(_ n: Note, bots: [String]) {
+        let c = UNMutableNotificationContent()
+        c.title = "Nota sin enviar a \(bots.joined(separator: " y "))"
+        c.body = "Está guardada en Narval. \(n.text ?? "")"
+        c.sound = .default; c.categoryIdentifier = category
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: key(n.id), content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: false)))
+    }
+    static func clear(_ id: UUID) {
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: [key(id)])
+        center.removeDeliveredNotifications(withIdentifiers: [key(id)])
     }
 }
 
@@ -154,7 +242,7 @@ enum LongRecordingAlert {
         guard let since else { return }
         let c = UNMutableNotificationContent()
         c.title = "🦭 Sigo grabando"
-        c.body = "Llevas 2 minutos. Da 4 toques al anillo para parar."
+        c.body = "Llevas 2 minutos. Mantén pulsado el anillo para parar."
         c.sound = .default  // el sonido es lo que hace vibrar el iPhone
         let wait = max(1, since.addingTimeInterval(120).timeIntervalSinceNow)
         center.add(UNNotificationRequest(identifier: id, content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
@@ -162,15 +250,38 @@ enum LongRecordingAlert {
 }
 
 enum SendError: LocalizedError {
-    case http(Int)
+    case http(Int, Destination), notMausBot
     var errorDescription: String? {
-        guard case .http(let c) = self else { return nil }
-        return switch c {
-        case 401, 403: "El bot no acepta la clave (\(c))"
-        case 404: "No se encuentra la rutina. Revisa la URL (404)"
-        case 429: "Demasiados envíos seguidos (429)"
-        default: "El bot respondió con un error (\(c))"
+        switch self {
+        case .notMausBot: "Esa dirección no es la Bot API de MausBot"
+        case .http(401, _): "El bot no acepta la clave (401)"
+        case .http(403, .mausbot): "La Bot API está apagada en ese bot (403)"
+        case .http(403, _): "El bot no acepta la clave (403)"
+        case .http(404, .mausbot): "No se encuentra el bot. Revisa la dirección (404)"
+        case .http(404, _): "No se encuentra la rutina. Revisa la URL (404)"
+        case .http(409, .mausbot): "El bot está ocupado (409)"
+        case .http(429, _): "Demasiados envíos seguidos (429)"
+        case .http(let c, _): "El bot respondió con un error (\(c))"
         }
+    }
+}
+
+extension Destination {
+    // Grok Bot conserva las claves de antes, para no perder la conexion ya hecha.
+    var urlKey: String { self == .grok ? "webhookURL" : "mausbotURL" }
+    var secretKey: String { self == .grok ? "webhookSecret" : "mausbotSecret" }
+    private var sinceKey: String { self == .grok ? "webhookSince" : "mausbotSince" }
+    private var onKey: String { "send.\(rawValue)" }
+
+    var webhook: Webhook? { Webhook(url: Keychain.get(urlKey) ?? "", secret: Keychain.get(secretKey), kind: self) }
+    var isOn: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? (self == .grok) }
+    var since: Date { UserDefaults.standard.object(forKey: sinceKey) as? Date ?? .distantPast }
+
+    /// Al conectar o encender un bot empieza a recibir desde ese momento, no todo lo anterior.
+    func save(on: Bool, url: String, secret: String) {
+        if on, !isOn || url != Keychain.get(urlKey) { UserDefaults.standard.set(Date(), forKey: sinceKey) }
+        UserDefaults.standard.set(on, forKey: onKey)
+        Keychain.set(urlKey, url); Keychain.set(secretKey, secret)
     }
 }
 
@@ -189,18 +300,76 @@ enum Transcriber {
     /// Solo en el dispositivo: el audio no sale del iPhone.
     @MainActor static func text(of url: URL, limit: TimeInterval) async throws -> String {
         guard SFSpeechRecognizer.authorizationStatus() == .authorized else { throw Failure.permission }
+        if #available(iOS 26, *) {
+            do { if let text = try await modern(url, limit: limit) { RingLog.add("motor de voz: nuevo"); return text } }
+            catch { RingLog.add("motor de voz nuevo fallido: \(error.localizedDescription)") }
+        }
+        RingLog.add("motor de voz: clasico")
+        return try await classic(url, limit: limit)
+    }
+
+    /// Da el texto por tramos, asi que las pausas no borran lo anterior. nil si el modelo aun no esta en el iPhone.
+    @available(iOS 26, *)
+    private static func modern(_ url: URL, limit: TimeInterval) async throws -> String? {
+        guard SpeechTranscriber.isAvailable,
+              let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "es-ES")) else { return nil }
+        let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
+        guard await AssetInventory.status(forModules: [transcriber]) == .installed else {
+            // Se descarga aparte para no retrasar esta nota; la siguiente ya lo usa.
+            Task { @MainActor in
+                do {
+                    try await AssetInventory.assetInstallationRequest(supporting: [transcriber])?.downloadAndInstall()
+                    RingLog.add("modelo de voz descargado")
+                } catch { RingLog.add("modelo de voz sin descargar: \(error.localizedDescription)") }
+            }
+            return nil
+        }
+        return try await withThrowingTaskGroup(of: String.self) { group in
+            group.addTask {
+                let analyzer = SpeechAnalyzer(modules: [transcriber])
+                async let parts: [String] = {
+                    var out: [String] = []
+                    for try await r in transcriber.results where r.isFinal { out.append(String(r.text.characters)) }
+                    return out
+                }()
+                if let end = try await analyzer.analyzeSequence(from: AVAudioFile(forReading: url)) {
+                    try await analyzer.finalizeAndFinish(through: end)
+                } else { await analyzer.cancelAndFinishNow() }
+                return join(try await parts)
+            }
+            group.addTask { try await Task.sleep(for: .seconds(limit)); throw Failure.timeout }
+            defer { group.cancelAll() }
+            return try await group.next() ?? ""
+        }
+    }
+
+    private static func join(_ parts: [String]) -> String {
+        parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    /// Tras una pausa este motor empieza de cero y su resultado final solo trae el ultimo tramo: hay que ir juntandolos.
+    @MainActor private static func classic(_ url: URL, limit: TimeInterval) async throws -> String {
         guard let r = SFSpeechRecognizer(locale: Locale(identifier: "es-ES")), r.supportsOnDeviceRecognition else { throw Failure.unavailable }
         let request = SFSpeechURLRecognitionRequest(url: url)
         request.requiresOnDeviceRecognition = true
-        request.shouldReportPartialResults = false
+        request.shouldReportPartialResults = true
         request.addsPunctuation = true
         return try await withCheckedThrowingContinuation { c in
             var done = false
+            var parts: [String] = []
             let task = r.recognitionTask(with: request) { result, error in
                 _ = r  // mantiene vivo el reconocedor hasta acabar
                 guard !done else { return }
-                if let error { done = true; c.resume(throwing: error) }
-                else if let result, result.isFinal { done = true; c.resume(returning: result.bestTranscription.formattedString) }
+                if let result {
+                    let text = result.bestTranscription.formattedString
+                    // Los metadatos solo llegan al cerrar un tramo.
+                    if result.speechRecognitionMetadata != nil || result.isFinal, parts.last != text { parts.append(text) }
+                    if result.isFinal { done = true; c.resume(returning: join(parts)); return }
+                }
+                if let error {
+                    done = true
+                    if parts.isEmpty { c.resume(throwing: error) } else { c.resume(returning: join(parts)) }
+                }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + limit) {
                 guard !done else { return }
