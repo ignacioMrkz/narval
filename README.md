@@ -179,19 +179,6 @@ Replace the `app.anillo.voz116` identifiers in `project.yml` with your own. With
 | `Isla` | Live Activity extension and timer font |
 | `tools/foca` | Frame renderer and font generator |
 
-## Known limits
-
-- Tested with one SR116 (firmware 152) and an iPhone 16 Plus.
-- Delivery with the phone locked has not been fully validated.
-- Force-quitting the app stops background sync.
-- Recording is toggled with four taps. Hold-to-talk produced no ring audio on this firmware.
-- The interface and speech recognition are Spanish only.
-- Health data is indicative and not intended for diagnosis.
-
-Independent project, not affiliated with the ring's manufacturer.
-
 ---
 
 **by Nacho Márquez** · [ignacio@ruralhackers.com](mailto:ignacio@ruralhackers.com)
-
-Got one of these rings in a drawer, or do you make them? I'd love to hear from you.
