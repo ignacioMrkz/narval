@@ -85,4 +85,4 @@ Add your webhook URL and key in the app's settings. Each note arrives as JSON, w
 
 ---
 
-**by Nacho Márquez** · [ignacio@ruralhackers.com](mailto:ignacio@ruralhackers.com)
+**by [Nacho Márquez](https://github.com/ignacioMrkz)** · [ignacio@ruralhackers.com](mailto:ignacio@ruralhackers.com)
