@@ -1,0 +1,140 @@
+import AVFoundation
+import RingCore
+import SwiftUI
+
+struct NoteDetail: View {
+    let id: UUID
+    let delete: () -> Void
+    @EnvironmentObject private var model: AppModel
+    @StateObject private var player = Player()
+
+    var body: some View {
+        if let note = model.notes.first(where: { $0.id == id }) { content(note) }
+        else { ContentUnavailableView("Nota eliminada", systemImage: "trash") }
+    }
+
+    private func content(_ note: Note) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(note.displayTitle).font(.title.bold())
+                    Text(note.recordedAt, format: .dateTime.weekday(.wide).day().month(.wide).hour().minute())
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                if let s = note.summary, !s.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("Resumen", systemImage: "sparkles").font(.caption.bold()).foregroundStyle(.secondary)
+                        Text(s).font(.body)
+                    }
+                    .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16))
+                }
+                if let t = note.text, !t.isEmpty {
+                    ForEach(Array(paragraphs(t).enumerated()), id: \.offset) { _, p in
+                        Text(p).font(.system(.title3, design: .serif)).lineSpacing(7).textSelection(.enabled)
+                    }
+                } else {
+                    Text(note.isSilent ? "No se ha detectado voz en esta grabación." : note.lastError ?? "Transcribiendo…").foregroundStyle(.secondary)
+                    if note.lastError != nil || note.isSilent { Button("Volver a transcribir", systemImage: "arrow.clockwise") { Task { await model.retry(note) } } }
+                }
+                delivery(note)
+            }
+            .padding(.horizontal, 22).padding(.vertical, 12)
+            .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .tabBar)
+        .toolbar {
+            if let t = note.text, !t.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: t) }
+                ToolbarItem(placement: .topBarTrailing) { Button("Copiar", systemImage: "doc.on.doc") { UIPasteboard.general.string = t } }
+            }
+            ToolbarItem(placement: .topBarTrailing) { Button("Eliminar", systemImage: "trash", role: .destructive, action: delete) }
+        }
+        .safeAreaInset(edge: .bottom) { PlayerBar(player: player) }
+        .task { do { try player.load(model.outbox.audioURL(id)) } catch { model.error = error.localizedDescription } }
+        .onAppear { RingLog.add("detalle visible") }
+        .onDisappear { player.stop(); RingLog.add("detalle cerrado") }
+    }
+
+    @ViewBuilder private func delivery(_ note: Note) -> some View {
+        if note.text?.isEmpty == false {
+            Group {
+                if note.status == .sent { Label("Enviada a tu bot", systemImage: "paperplane.fill") }
+                else if model.webhook == nil { Label("Guardada solo en este iPhone", systemImage: "iphone") }
+                else {
+                    HStack {
+                        Label(note.lastError ?? "Sin enviar a tu bot", systemImage: "paperplane")
+                        Spacer()
+                        Button("Enviar") { Task { await model.retry(note) } }
+                    }
+                }
+            }
+            .font(.footnote).foregroundStyle(.secondary).padding(.top, 8)
+        }
+    }
+
+    /// El dictado llega como un bloque: se parte cada tres frases para leerlo comodo.
+    private func paragraphs(_ t: String) -> [String] {
+        guard t.count > 280 else { return [t] }
+        var sentences: [String] = []
+        t.enumerateSubstrings(in: t.startIndex..., options: .bySentences) { s, _, _, _ in if let s { sentences.append(s) } }
+        return stride(from: 0, to: sentences.count, by: 3).map {
+            sentences[$0..<min($0 + 3, sentences.count)].joined().trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+}
+
+@MainActor
+final class Player: ObservableObject {
+    @Published var time: TimeInterval = 0
+    @Published private(set) var playing = false
+    @Published private(set) var duration: TimeInterval = 0
+    @Published var rate: Float = 1 { didSet { audio?.rate = rate } }
+    private var audio: AVAudioPlayer?
+    private var timer: Timer?
+
+    func load(_ url: URL) throws {
+        guard audio == nil else { return }
+        let a = try AVAudioPlayer(contentsOf: url)
+        a.enableRate = true; a.prepareToPlay()
+        audio = a; duration = a.duration
+    }
+
+    func toggle() {
+        guard let audio else { return }
+        if playing { audio.pause(); end(); return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+        audio.rate = rate
+        playing = audio.play()
+        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, let a = self.audio else { return }
+                if a.isPlaying { self.time = a.currentTime } else { self.time = 0; self.end() }
+            }
+        }
+    }
+
+    func seek(_ t: TimeInterval) { audio?.currentTime = t; time = t }
+    func stop() { audio?.stop(); end() }
+    private func end() { playing = false; timer?.invalidate(); timer = nil }
+}
+
+private struct PlayerBar: View {
+    @ObservedObject var player: Player
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Button(player.playing ? "Pausar" : "Escuchar", systemImage: player.playing ? "pause.fill" : "play.fill") { player.toggle() }
+                .labelStyle(.iconOnly).font(.title2).frame(width: 44, height: 44).contentTransition(.symbolEffect(.replace))
+            Slider(value: .init(get: { player.time }, set: { player.seek($0) }), in: 0...max(player.duration, 0.1))
+                .accessibilityLabel("Posición")
+            Text(Duration.seconds((player.duration - player.time).rounded()), format: .time(pattern: .minuteSecond))
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Button(player.rate == 1 ? "1×" : player.rate == 1.5 ? "1,5×" : "2×") { player.rate = player.rate == 1 ? 1.5 : player.rate == 1.5 ? 2 : 1 }
+                .font(.subheadline.bold().monospacedDigit()).frame(minWidth: 44, minHeight: 44).accessibilityLabel("Velocidad")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 4)
+        .background(.regularMaterial, in: .capsule).padding(.horizontal, 16).padding(.bottom, 4)
+    }
+}

@@ -1,0 +1,12 @@
+.build/
+.swiftpm/
+.DS_Store
+# Se genera con xcodegen
+*.xcodeproj/
+xcuserdata/
+# Privado
+.env*
+Secrets*
+*.raw
+*.wav
+*.log

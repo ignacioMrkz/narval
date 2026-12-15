@@ -1,0 +1,105 @@
+import Foundation
+import RingCore
+
+// swift run ringcheck <captura.raw> <salida.wav>: prueba el nucleo con una captura real.
+func check(_ ok: Bool, _ name: String) { print(ok ? "  ok   \(name)" : "  FALLO \(name)"); if !ok { exit(1) } }
+func pkt(_ c: UInt16, _ d: [UInt8]) -> RingPacket { RingPacket(cmd: c, data: Data(d)) }
+
+let raw = try Data(contentsOf: URL(fileURLWithPath: CommandLine.arguments[1]))
+func parse(_ size: Int) -> [RingPacket] {
+    var p = RingParser(), out: [RingPacket] = [], i = 0
+    while i < raw.count { out += p.feed(raw.subdata(in: i..<min(i + size, raw.count))); i += size }
+    return out
+}
+let packets = parse(raw.count)
+check([1, 7, 97, 244, 509].allSatisfy { parse($0) == packets }, "mismo resultado con notificaciones de cualquier tamano")
+let audio = packets.filter { $0.cmd == RingCommand.pullAudio }
+check(audio.count == 115, "115 paquetes de audio")
+
+let clear = { (a: [RingSync.Action]) in a.contains { if case .send(let p) = $0 { return p.cmd == RingCommand.clearAudio }; return false } }
+func pulling(clears: Bool = true, count: UInt8 = 1) -> RingSync {
+    var s = RingSync(clearsRing: clears)
+    _ = s.receive(pkt(RingCommand.audioState, [0x10, 0]))
+    _ = s.receive(pkt(RingCommand.audioState, [0x40, 0]))
+    _ = s.step(.askCount)
+    _ = s.receive(pkt(RingCommand.fileCount, [count, 0]))
+    return s
+}
+
+var s = pulling()
+var acts = audio.flatMap { s.receive($0) }
+check(acts == [.save], "pide guardar una vez al completarse, y todavia no borra")
+let rec = s.finished!
+check(rec.frames.count == 1380 && abs(rec.duration - 27.6) < 0.01, "1380 tramas, 27,6 s")
+print("       grabada:", rec.startedAt.formatted(date: .numeric, time: .standard))
+
+let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ringcheck-\(UUID())")
+defer { try? FileManager.default.removeItem(at: dir) }
+let box = try Outbox(directory: dir)
+var note = try await box.add(rec)
+try FileManager.default.copyItem(at: box.audioURL(note.id), to: URL(fileURLWithPath: CommandLine.arguments[2]))
+check(!clear(s.saved(ok: true)), "tras guardar, vuelve a contar antes de borrar")
+_ = s.step(.clear)
+let clears = { (a: [RingSync.Action], left: UInt8) in a.contains(.send(pkt(RingCommand.clearAudio, [left, 0]))) }
+check(clears(s.receive(pkt(RingCommand.fileCount, [4, 0])), 3), "borra una y conserva 3 grabadas durante la descarga")
+_ = s.receive(pkt(RingCommand.fileCount, [3, 0]))
+check(!audio.flatMap { s.receive($0) }.contains(.save), "si el anillo repite la nota, no la duplica")
+
+s = pulling(); _ = audio.flatMap { s.receive($0) }
+check(!clear(s.saved(ok: false)), "si falla el guardado, no borra")
+s = pulling(); acts = audio.enumerated().filter { $0.offset != 50 }.flatMap { s.receive($0.element) }
+check(!acts.contains(.save) && !clear(acts) && !s.isBusy, "si falta un paquete, ni guarda ni borra")
+s = pulling(); _ = audio.prefix(60).flatMap { s.receive($0) }; s.disconnected()
+check(!s.isBusy && !s.start().isEmpty, "tras un corte puede reintentar")
+s = pulling(clears: false); _ = audio.flatMap { s.receive($0) }
+check(!clear(s.saved(ok: true)), "en modo prueba nunca borra")
+s = pulling(count: 2); _ = audio.flatMap { s.receive($0) }
+_ = s.saved(ok: true); _ = s.step(.clear); _ = s.receive(pkt(RingCommand.fileCount, [2, 0])); _ = s.step(.askCount)
+check(s.receive(pkt(RingCommand.fileCount, [1, 0])) == [.send(pkt(RingCommand.pullAudio, []))], "con dos notas, pasa a la segunda")
+s = pulling(count: 2); _ = audio.flatMap { s.receive($0) }
+_ = s.saved(ok: true); _ = s.step(.clear); _ = s.receive(pkt(RingCommand.fileCount, [2, 0])); _ = s.receive(audio[0])
+check(s.step(.askCount).isEmpty && s.progress.map { $0 == (1, 115) } == true, "si el anillo manda solo la siguiente, no la corta")
+check(s.receive(pkt(RingCommand.button, [1])) == [.button(true)], "detecta mantener pulsado")
+
+s = pulling(); _ = audio.prefix(60).flatMap { s.receive($0) }
+check(s.progress.map { $0 == (60, 115) } == true, "progreso 60/115")
+check(s.receive(pkt(RingCommand.audioState, [0x30, 0])) == [.recording(true)], "detecta grabar durante una descarga")
+s.toggleDiscard(); check(s.discarding, "descartar: marca la nota")
+acts = audio.dropFirst(60).flatMap { s.receive($0) }
+check(!acts.contains(.save) && !clear(acts), "descartar: termina de bajar y no la guarda")
+check(s.step(.clear) == [.after(1, .clear)], "descartar: espera si se esta grabando")
+_ = s.receive(pkt(RingCommand.audioState, [0x60, 0])); _ = s.step(.clear)
+check(clears(s.receive(pkt(RingCommand.fileCount, [2, 0])), 1), "descartar: borra solo esa nota")
+_ = s.receive(pkt(RingCommand.fileCount, [0, 0]))
+s = RingSync(clearsRing: true); s.toggleDiscard(); check(!s.discarding, "sin descarga en curso, descartar no hace nada")
+
+// Salud: trama de pasos real del anillo y un registro de historial construido
+let stepPkt = packets.first { $0.cmd == 0x1D }!
+let day = HealthParser.steps(stepPkt.data, now: rec.startedAt)
+check(day != nil, "pasos: \(day!.steps), \(day!.kcal) kcal, \(day!.meters) m")
+let nowPkt = RingClock.packet(now: rec.startedAt)
+let one = HealthParser.records(nowPkt.data.prefix(6) + Data([72, 97, 0, 0, 0, 0, 0, 0]), now: rec.startedAt)
+check(one.map(\.value) == [72, 97] && one[0].date == rec.startedAt, "historial: pulso, oxigeno y hora")
+let slot = { (min: Int, st: UInt8) -> Data in RingClock.packet(now: rec.startedAt.addingTimeInterval(Double(min * 60))).data.prefix(6) + Data([0, st]) }
+let nights = Night.group(HealthParser.sleep(slot(0, 2) + slot(5, 0) + slot(10, 1) + slot(15, 2) + slot(20, 0) + slot(25, 2), now: rec.startedAt))
+check(nights.count == 1 && nights[0].slots.count == 4 && nights[0].asleep == 900 && nights[0].awake == 300, "sueno: recorta los extremos y suma")
+let ud = UserDefaults(suiteName: "ringcheck-\(UUID())")!
+let trip = Date(timeIntervalSince1970: 1_800_000_000)
+RingClock.noteSet(now: trip.addingTimeInterval(-864000), offset: 28800, defaults: ud)
+let before = Int(trip.timeIntervalSince1970) - 86400 + 28800
+let inChina = RingClock.date(before, defaults: ud)
+RingClock.noteSet(now: trip, offset: 3600, defaults: ud)
+check(RingClock.date(before, defaults: ud) == inChina, "al cambiar de pais, los registros viejos no se mueven")
+check(RingClock.date(Int(trip.timeIntervalSince1970) + 3600 + 60, defaults: ud) == trip.addingTimeInterval(60), "y los nuevos usan la hora nueva")
+try await box.change(note.id) { $0.deletedAt = Date() }
+let binned = await box.all()
+check(binned[0].deletedAt != nil, "papelera"); try await box.change(note.id) { $0.deletedAt = nil }
+
+note.text = "prueba"; note.status = .needsSend; try await box.update(note)
+let again = try Outbox(directory: dir)
+let stored = await again.all()
+check(stored.count == 1 && stored[0].text == "prueba" && stored[0].status == .needsSend, "la cola sobrevive a cerrar la app")
+check(Webhook(url: "http://x.com", secret: nil) == nil, "rechaza webhooks sin https")
+let req = try Webhook(url: "https://example.com/h", secret: "k")!.request(for: note)
+check(req.value(forHTTPHeaderField: "Authorization") == "Bearer k" && req.httpBody != nil, "peticion del webhook")
+print("TODO OK")
