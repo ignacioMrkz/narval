@@ -3,8 +3,6 @@
 <h1 align="center">Narval</h1>
 <p align="center"><b>Talk to your ring. Your idea is already on its way.</b><br>Native iPhone client for the SR116 voice recorder ring</p>
 
-<p align="center"><img src="docs/escucha.gif" width="240" alt="The seal claps while you talk"> <img src="docs/pesca.gif" width="240" alt="The seal swims back with your note"></p>
-
 ## Why
 
 There are rings with a microphone, sensors, Bluetooth and a battery for around €15. The hardware is good. What they're missing is software that brings them to life.
