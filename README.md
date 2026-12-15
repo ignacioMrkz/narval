@@ -1,27 +1,31 @@
 <p align="center"><img src="docs/narval.png" width="220" alt="Narval, a narwhal seal with a ring on its horn"></p>
 
 <h1 align="center">Narval</h1>
-<p align="center"><b>Talk to your ring. Your idea is already on its way.</b><br>Native iPhone client for the SR116 voice recorder ring</p>
+<p align="center"><b>Turn your SR116 into an open source AI ring.</b><br>Tap, talk, and your AI agent gets to work.</p>
 
 ## Why
 
-There are rings with a microphone, sensors, Bluetooth and a battery for around €15. The hardware is good. What they're missing is software that brings them to life.
+The SR116 is a €15 ring with a microphone, sensors, Bluetooth and a battery. The hardware is good. What it's missing is software that brings it to life.
 
-Narval is an attempt to find out how far a cheap ring can go when you change the app.
+Narval replaces the vendor's app with an open one. Same ring, no firmware changes, but now your voice goes wherever you want: your own AI agent, your automations, your rules.
 
 ## Platforms
 
 | Platform | Status |
 |---|---|
-| **iPhone** (iOS 18+) | Source available here, not on the App Store yet |
+| **iPhone** (iOS 18+) | Open source, build it with Xcode |
 | **Android** | **Coming soon** |
 
 ## What it does
 
-- Downloads voice notes from the ring over Bluetooth.
-- Transcribes them on the iPhone. The audio never leaves the phone.
-- Sends the text to your bot through a webhook, and queues it when you're offline.
-- Shows steps, heart rate, blood oxygen and sleep, with history.
+- **Captures ideas.** Four taps, talk, four taps. The note downloads itself to your iPhone.
+- **Understands them on the device.** Speech becomes text on the phone, and Apple's on-device model adds a title and a summary when available. The audio never leaves your iPhone.
+- **Puts your AI to work.** The text goes to any agent that accepts a webhook, so a note can become a task, an answer or a next step. Offline notes wait in a queue.
+- **Tracks your health data.** Steps, heart rate, blood oxygen and sleep, with history kept on your phone.
+
+```
+ring  ──Bluetooth──▶  iPhone  ──speech to text──▶  webhook  ──▶  your AI agent
+```
 
 ## How it was built
 
@@ -55,7 +59,7 @@ Those findings became the rules of the app. A note is deleted from the ring only
 
 ### 5. Turning it into an app
 
-With the protocol working, the rest is a native Swift app: CoreBluetooth in the background, Apple's on-device speech recognition, and a webhook to connect any bot. No third-party libraries.
+With the protocol working, the rest is a native Swift app: CoreBluetooth in the background, Apple's on-device speech recognition, and a webhook to connect any AI agent. No third-party libraries.
 
 ## Build
 
@@ -71,9 +75,13 @@ open Anillo.xcodeproj
 
 Replace the `app.anillo.voz116` identifiers in `project.yml` with your own. With a free Apple account, the app expires after 7 days and has to be reinstalled. Close the vendor's app first: both compete for the same recordings.
 
-## Connect your bot
+## Connect your AI
 
 Add your webhook URL and key in the app's settings. Each note arrives as JSON, with the transcription in `text` and the key in the `Authorization: Bearer` header.
+
+## License
+
+[MIT](LICENSE). Use it, change it, build on it.
 
 ---
 
