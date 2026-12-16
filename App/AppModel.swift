@@ -42,6 +42,8 @@ final class AppModel: ObservableObject {
             .removeDuplicates()
             .sink { [weak self] in self?.island.show($0) }
             .store(in: &bag)
+        // Al volver a hablar, se calla.
+        ring.$recordingSince.removeDuplicates().sink { if $0 != nil { Voice.shared.stop() } }.store(in: &bag)
         ring.$recordingSince.removeDuplicates().sink { [weak self] in LongRecordingAlert.update(since: $0, live: self?.ring.liveHold == true) }.store(in: &bag)
         Task {
             #if DEBUG
@@ -63,10 +65,12 @@ final class AppModel: ObservableObject {
         if Demo.on { return }
         _ = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
         _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+        Task { await RecallIndex.shared.prepare(download: true) }
         await process()
     }
 
     private func store(_ rec: Recording) async -> Bool {
+        if Interpreter.shared.wants(rec) { Task { await Interpreter.shared.handle(rec) }; return true }
         do { _ = try await outbox.add(rec); island.noteSaved() } catch { self.error = String(localized: "Could not save: \(error.localizedDescription)"); return false }
         await reload()
         Task { await process() }
@@ -126,8 +130,8 @@ final class AppModel: ObservableObject {
         defer { working = false; UIApplication.shared.endBackgroundTask(bg) }
         repeat {
             workAgain = false
-            for n in await outbox.all().sorted(by: { $0.duration < $1.duration }) where n.deletedAt == nil && (n.status == .needsText || !n.pending(active).isEmpty && n.isDue()) { await advance(n) }
-            for n in await outbox.all() where n.titleVersion != Describer.version && n.deletedAt == nil && n.text?.isEmpty == false && described.insert(n.id).inserted {
+            for n in await outbox.all().sorted(by: { $0.duration < $1.duration }) where n.deletedAt == nil && (n.status == .needsText || n.isQuestion == true && n.answer == nil || !n.pending(active).isEmpty && n.isDue()) { await advance(n) }
+            for n in await outbox.all() where n.titleVersion != Describer.version && n.isQuestion != true && n.deletedAt == nil && n.text?.isEmpty == false && described.insert(n.id).inserted {
                 guard let d = await Describer.describe(n.text ?? "") else { continue }
                 await each([n.id]) { $0.title = d.title; $0.summary = d.summary; $0.titleVersion = Describer.version }
             }
@@ -179,8 +183,19 @@ final class AppModel: ObservableObject {
                 n.text = ""; n.status = .needsSend; n.lastError = nil  // no hay voz
             } catch { n.lastError = error.localizedDescription; n.attempts += 1 }
             RingLog.add("texto de nota de \(n.duration) s: \(n.lastError ?? "bien")")
+            if n.duration <= 60, let on = n.text.flatMap(Recall.interpreter), Interpreter.supported, Date().timeIntervalSince(n.recordedAt) < n.duration + 90 {
+                await erase([n.id])
+                await interpret(on)
+                return
+            }
+            if n.duration <= 60, let q = n.text.flatMap(Recall.question) {
+                await save(n, question: q)
+                await answer(n.id, q)
+                return
+            }
             await save(n)
         }
+        if n.isQuestion == true { if n.answer == nil { await answer(n.id, n.title ?? n.text ?? "") }; return }
         var sent: [String] = [], failed: [String] = []
         for d in n.pending(active) {
             guard let webhook = d.webhook else { continue }
@@ -215,8 +230,33 @@ final class AppModel: ObservableObject {
         return a.reply
     }
 
-    private func save(_ n: Note) async {
-        await each([n.id]) { $0.text = n.text; $0.status = n.status; $0.attempts = n.attempts; $0.lastError = n.lastError }
+    private func interpret(_ on: Bool) async {
+        guard on else { Interpreter.shared.stop(); return }
+        Interpreter.shared.start()
+        let ready = await Interpreter.shared.check()
+        // Opcional, en .env.local: OWNER_NAME
+        let name = (Bundle.main.object(forInfoDictionaryKey: "OwnerName") as? String).flatMap { $0.isEmpty || $0.contains("$") ? nil : $0 }
+        let on = name.map { String(localized: "Hey \($0), Chinese mode on.") } ?? String(localized: "Chinese mode on.")
+        _ = await Voice.shared.say(ready ? on : String(localized: "Open Narval to download Chinese."))
+    }
+
+    private func answer(_ id: UUID, _ question: String) async {
+        let a = await Answerer.answer(question, notes: notes)
+        await each([id]) { $0.answer = a.text; $0.sources = a.sources }
+        guard let n = notes.first(where: { $0.id == id }) else { return }
+        // Si llega tarde (iOS durmio la app), no se pone a hablar de repente.
+        let late = Date().timeIntervalSince(n.recordedAt) > n.duration + 90
+        let aloud = UserDefaults.standard.object(forKey: "answerAloud") as? Bool ?? true
+        let where_ = UIApplication.shared.applicationState == .active ? "abierta" : UIApplication.shared.isProtectedDataAvailable ? "en segundo plano" : "iPhone bloqueado"
+        let spoken = aloud && !late ? await Voice.shared.say(a.text) : false
+        RingLog.add("pregunta: app \(where_), voz \(spoken ? "si" : "no")")
+        if UIApplication.shared.applicationState != .active { Answerer.notify(n, silent: spoken) }
+        UserDefaults.standard.set(true, forKey: "askTipDone")
+    }
+
+    /// `question`: la nota es una pregunta. Se marca a la vez que el texto, para que no salga nunca hacia un bot.
+    private func save(_ n: Note, question: String? = nil) async {
+        await each([n.id]) { if let question { $0.isQuestion = true; $0.title = question; $0.titleVersion = Describer.version }; $0.text = n.text; $0.status = n.status; $0.attempts = n.attempts; $0.lastError = n.lastError }
     }
 
     private func notify(_ text: String, to bots: String) {

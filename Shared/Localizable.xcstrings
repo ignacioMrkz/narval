@@ -175,6 +175,28 @@
         }
       }
     },
+    "Answer out loud": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responder en voz alta"
+          }
+        }
+      }
+    },
+    "Ask your notes": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pregunta a tus notas"
+          }
+        }
+      }
+    },
     "Asleep": {
       "extractionState": "manual",
       "localizations": {
@@ -307,6 +329,50 @@
         }
       }
     },
+    "Chinese mode": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo chino"
+          }
+        }
+      }
+    },
+    "Chinese mode off.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo chino apagado."
+          }
+        }
+      }
+    },
+    "Chinese mode on.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo chino activado."
+          }
+        }
+      }
+    },
+    "Close": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cerrar"
+          }
+        }
+      }
+    },
     "Collecting notes…": {
       "extractionState": "manual",
       "localizations": {
@@ -391,6 +457,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "No se pudo guardar; la nota sigue en el anillo"
+          }
+        }
+      }
+    },
+    "Could not translate that. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No he podido traducirlo. Repítelo."
           }
         }
       }
@@ -538,6 +615,28 @@
         }
       }
     },
+    "Download": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descargar"
+          }
+        }
+      }
+    },
+    "Download Chinese": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descarga el chino"
+          }
+        }
+      }
+    },
     "Each new note is sent automatically to the bots you turn on. Notes longer than 5 minutes wait for you to send or delete them. Only the text is sent: the audio stays on your iPhone.": {
       "extractionState": "manual",
       "localizations": {
@@ -589,6 +688,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "¿Vaciar las notas eliminadas?"
+          }
+        }
+      }
+    },
+    "End": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminar"
           }
         }
       }
@@ -648,6 +758,17 @@
         }
       }
     },
+    "From your notes": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "De tus notas"
+          }
+        }
+      }
+    },
     "Getting your note": {
       "extractionState": "manual",
       "localizations": {
@@ -692,6 +813,39 @@
         }
       }
     },
+    "Hey %@, Chinese mode on.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hey %@, modo chino activado."
+          }
+        }
+      }
+    },
+    "Hold the ring and ask: “Hey Narval, what did I say today?”": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantén el anillo y pregunta: «Hey Narval, ¿qué dije hoy?»"
+          }
+        }
+      }
+    },
+    "Hold the ring and speak": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantén el anillo y habla"
+          }
+        }
+      }
+    },
     "Hold the ring and speak to send a creative idea.\n\nTap 4 times to record a meeting, and 4 more to stop.": {
       "extractionState": "manual",
       "localizations": {
@@ -703,6 +857,17 @@
         }
       }
     },
+    "Hold the ring and start with “Hey Narval”:\n“Hey Narval, what did I think about the trip?”\n\nIt searches your notes on this iPhone. Questions are never sent to your bots.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantén el anillo y empieza por «Hey Narval»:\n«Hey Narval, ¿qué pensé del viaje?»\n\nBusca en tus notas, dentro de este iPhone. Las preguntas nunca se envían a tus bots."
+          }
+        }
+      }
+    },
     "Hours": {
       "extractionState": "manual",
       "localizations": {
@@ -710,6 +875,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Horas"
+          }
+        }
+      }
+    },
+    "I didn't catch that. Try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No te he entendido. Repítelo."
+          }
+        }
+      }
+    },
+    "I found nothing about that in your notes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No he encontrado nada de eso en tus notas."
           }
         }
       }
@@ -732,6 +919,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "En MausBot: ajustes del bot → Avanzado → Acceso → Bot API. Enciéndela y pega aquí el comando entero: Narval saca la dirección y la clave.\n\nSi tu MausBot está en Tailscale, el iPhone también tiene que estar conectado."
+          }
+        }
+      }
+    },
+    "In Spanish or English, and it says it in Chinese.\n\nWhen they answer, hold it close to them.\n\nNothing is saved.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En español o en inglés, y lo dice en chino.\n\nCuando te contesten, mantenlo cerca de la otra persona.\n\nNo se guarda nada."
           }
         }
       }
@@ -879,6 +1077,17 @@
         }
       }
     },
+    "Listening…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escuchando…"
+          }
+        }
+      }
+    },
     "Long note": {
       "extractionState": "manual",
       "localizations": {
@@ -897,6 +1106,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Buscando el anillo…"
+          }
+        }
+      }
+    },
+    "Looking through your notes…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscando en tus notas…"
           }
         }
       }
@@ -1242,6 +1462,39 @@
         }
       }
     },
+    "On %@ you said: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El %1$@ dijiste: %2$@"
+          }
+        }
+      }
+    },
+    "Only once, over Wi-Fi. After that it works without internet.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo una vez, con wifi. Después funciona sin internet."
+          }
+        }
+      }
+    },
+    "Open Narval to download Chinese.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre Narval para descargar el chino."
+          }
+        }
+      }
+    },
     "Paste the webhook URL and key from your routine.": {
       "extractionState": "manual",
       "localizations": {
@@ -1286,6 +1539,17 @@
         }
       }
     },
+    "Plays it again": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a decirla"
+          }
+        }
+      }
+    },
     "Position": {
       "extractionState": "manual",
       "localizations": {
@@ -1326,6 +1590,28 @@
           "stringUnit": {
             "state": "translated",
             "value": "Probar la foca"
+          }
+        }
+      }
+    },
+    "Question": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pregunta"
+          }
+        }
+      }
+    },
+    "Ready": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listo"
           }
         }
       }
@@ -1726,6 +2012,17 @@
         }
       }
     },
+    "Tap a phrase to hear it again": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca una frase para oírla otra vez"
+          }
+        }
+      }
+    },
     "Tap the ring 4 times, speak, then tap 4 more times.": {
       "extractionState": "manual",
       "localizations": {
@@ -1968,6 +2265,17 @@
         }
       }
     },
+    "This iPhone cannot transcribe Chinese.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este iPhone no puede transcribir chino."
+          }
+        }
+      }
+    },
     "Time": {
       "extractionState": "manual",
       "localizations": {
@@ -2052,6 +2360,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "La transcripción ha tardado demasiado"
+          }
+        }
+      }
+    },
+    "Translating…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traduciendo…"
           }
         }
       }
@@ -2184,6 +2503,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ayer"
+          }
+        }
+      }
+    },
+    "You said: %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dijiste: %@"
           }
         }
       }

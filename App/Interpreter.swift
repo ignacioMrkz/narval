@@ -1,0 +1,215 @@
+import AVFoundation
+import RingCore
+import SwiftUI
+import Translation
+import UserNotifications
+
+/// Modo chino: lo que se habla al anillo se traduce y se dice en voz alta. No se guarda nada ni se envia a nadie.
+@MainActor
+final class Interpreter: ObservableObject {
+    static let shared = Interpreter()
+    struct Turn: Identifiable { let id = UUID(); let original: String, translated: String, tongue: Interpret.Tongue }
+
+    @Published private(set) var turns: [Turn] = []
+    @Published private(set) var translating = false
+    @Published private(set) var ready: Bool?
+    @Published private(set) var problem: String?
+    /// Se apaga solo: si se quedara encendido, las ideas del dia siguiente no se guardarian.
+    @Published private(set) var until: Date? { didSet { UserDefaults.standard.set(until, forKey: "interpreterUntil") } }
+    private var since = Date.distantPast
+    /// El idioma en que has hablado tu la ultima vez: a ese se traduce lo que diga la otra persona.
+    private var mine = Interpret.Tongue.es
+    private var scratch: Outbox?
+    private var timer: Task<Void, Never>?
+    private static let idle: TimeInterval = 10 * 60
+
+    static var supported: Bool { if #available(iOS 26, *) { true } else { false } }
+    var active: Bool { until.map { $0 > Date() } ?? false }
+
+    private init() {
+        // iOS puede cerrar la app a mitad de una conversacion.
+        if let u = UserDefaults.standard.object(forKey: "interpreterUntil") as? Date, u > Date() { until = u; arm() }
+    }
+
+    func start() { turns = []; problem = nil; since = Date(); touch(); RingLog.add("interprete: encendido"); Task { await check() } }
+    func stop() { until = nil; timer?.cancel(); turns = []; problem = nil; Voice.shared.stop(); RingLog.add("interprete: apagado") }
+    private func touch() { until = Date().addingTimeInterval(Self.idle); arm() }
+    private func arm() {
+        timer?.cancel()
+        timer = Task { [weak self] in
+            guard let u = self?.until else { return }
+            try? await Task.sleep(for: .seconds(max(0, u.timeIntervalSinceNow)))
+            if !Task.isCancelled, self?.active == false { self?.stop() }
+        }
+    }
+
+    /// Las grabaciones de antes de encenderlo, y las reuniones, siguen siendo notas.
+    func wants(_ rec: Recording) -> Bool { active && rec.startedAt > since.addingTimeInterval(-5) && rec.duration <= 120 }
+
+    // MARK: Descargas
+
+    /// Lo que falta por descargar para traducir, o nil si esta todo.
+    func missingPair() async -> (from: Locale.Language, to: Locale.Language)? {
+        for (a, b) in [(Interpret.Tongue.es, Interpret.Tongue.zh), (.en, .zh), (.zh, .es), (.zh, .en)] {
+            let from = Locale.Language(identifier: a.translation), to = Locale.Language(identifier: b.translation)
+            if await LanguageAvailability().status(from: from, to: to) != .installed { return (from, to) }
+        }
+        return nil
+    }
+    @discardableResult func check() async -> Bool {
+        guard #available(iOS 26, *) else { return false }
+        let speech = (try? await Interpret.prepareSpeech(download: false)) ?? false
+        let missing = await missingPair()
+        ready = speech && missing == nil
+        return ready!
+    }
+    func downloadSpeech() async {
+        guard #available(iOS 26, *) else { return }
+        problem = nil
+        do { if try await !Interpret.prepareSpeech(download: true) { problem = String(localized: "This iPhone cannot transcribe Chinese.") } }
+        catch { problem = error.localizedDescription; RingLog.add("interprete: descarga fallida: \(error)") }
+    }
+
+    // MARK: Conversacion
+
+    func handle(_ rec: Recording) async {
+        guard #available(iOS 26, *) else { return }
+        let bg = UIApplication.shared.beginBackgroundTask()
+        defer { UIApplication.shared.endBackgroundTask(bg) }
+        touch(); translating = true; problem = nil
+        defer { translating = false }
+        let began = Date()
+        let late = began.timeIntervalSince(rec.startedAt) > rec.duration + 60
+        do {
+            // El mismo almacen que las notas, pero en una carpeta temporal y borrandolo al momento.
+            if scratch == nil { scratch = try Outbox(directory: FileManager.default.temporaryDirectory.appending(path: "interprete")) }
+            guard let box = scratch else { return }
+            let n = try await box.add(rec)
+            let all = await Interpret.hear(box.audioURL(n.id))
+            try? await box.remove(n.id)
+            if all.contains(where: { $0.tongue != .zh && Recall.interpreter(in: $0.text) == false }) {
+                stop(); _ = await Voice.shared.say(String(localized: "Chinese mode off.")); return
+            }
+            guard active else { return }
+            guard let heard = Interpret.pick(all) else {
+                RingLog.add("interprete: no se entiende (\(all.map { "\($0.tongue.rawValue) \(Int($0.confidence * 100))" }.joined(separator: ", ")))")
+                fail(String(localized: "I didn't catch that. Try again.")); return
+            }
+            if heard.tongue != .zh { mine = heard.tongue }
+            let target = heard.tongue == .zh ? mine : .zh
+            let text = try await Self.translate(heard.text, from: heard.tongue, to: target)
+            guard active else { return }
+            turns.append(Turn(original: heard.text, translated: text, tongue: target))
+            let spoken = late ? false : await Voice.shared.say(text, language: target.speech)
+            RingLog.add("interprete: \(heard.tongue.rawValue) a \(target.rawValue) en \(String(format: "%.1f", Date().timeIntervalSince(began))) s, voz \(spoken ? "si" : "no"), app \(UIApplication.shared.applicationState == .active ? "abierta" : "en segundo plano")")
+            if !spoken, !late { notify(text) }
+        } catch {
+            RingLog.add("interprete: fallo: \(error)")
+            await check()
+            fail(ready == false ? String(localized: "Open Narval to download Chinese.") : String(localized: "Could not translate that. Try again."))
+        }
+    }
+
+    func `repeat`(_ t: Turn) { Task { _ = await Voice.shared.say(t.translated, language: t.tongue.speech) } }
+
+    private func fail(_ text: String) {
+        problem = text
+        Task { if await !Voice.shared.say(text) { notify(text) } }
+    }
+
+    private func notify(_ text: String) {
+        guard UIApplication.shared.applicationState != .active else { return }
+        let c = UNMutableNotificationContent()
+        c.title = String(localized: "Chinese mode"); c.body = text; c.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "interprete", content: c, trigger: nil))
+    }
+
+    @available(iOS 26, *)
+    private nonisolated static func translate(_ text: String, from: Interpret.Tongue, to: Interpret.Tongue) async throws -> String {
+        let s = TranslationSession(installedSource: .init(identifier: from.translation), target: .init(identifier: to.translation))
+        return try await s.translate(text).targetText
+    }
+}
+
+struct InterpreterView: View {
+    @EnvironmentObject private var ring: RingClient
+    @ObservedObject private var it = Interpreter.shared
+    @State private var pair: TranslationSession.Configuration?
+    @State private var downloading = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch it.ready {
+                case nil: ProgressView()
+                case false?: download
+                case true?: conversation
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationTitle("Chinese mode").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("End") { it.stop() }.bold() } }
+        }
+        .task { await it.check() }
+        .translationTask(pair) { session in
+            do { try await session.prepareTranslation(); await next() }
+            catch { RingLog.add("interprete: idioma sin descargar: \(error)"); await MainActor.run { downloading = false }; await it.check() }
+        }
+    }
+
+    private var download: some View {
+        ContentUnavailableView {
+            Label("Download Chinese", systemImage: "arrow.down.circle")
+        } description: {
+            Text(it.problem ?? String(localized: "Only once, over Wi-Fi. After that it works without internet."))
+        } actions: {
+            if downloading { ProgressView() }
+            else { Button("Download") { downloading = true; Task { await it.downloadSpeech(); await next() } }.buttonStyle(.borderedProminent) }
+        }
+    }
+
+    /// iOS pide permiso para cada idioma que falte, uno detras de otro.
+    private func next() async {
+        guard it.problem == nil, let p = await it.missingPair() else { downloading = false; await it.check(); return }
+        let c = TranslationSession.Configuration(source: p.from, target: p.to)
+        if c == pair { downloading = false; await it.check() } else { pair = c }  // no repetir el mismo sin fin
+    }
+
+    private var conversation: some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 34) {
+                        ForEach(it.turns) { t in
+                            let last = t.id == it.turns.last?.id
+                            Button { it.repeat(t) } label: {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    Text(t.original).font(.subheadline).foregroundStyle(.secondary)
+                                    Text(t.translated).font(.system(size: last ? 40 : 22, weight: .semibold)).foregroundStyle(last ? .primary : .secondary)
+                                }
+                                .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                            }
+                            .buttonStyle(.plain).accessibilityHint("Plays it again").id(t.id)
+                        }
+                    }
+                    .padding(24)
+                }
+                .onChange(of: it.turns.count) { withAnimation { proxy.scrollTo(it.turns.last?.id, anchor: .bottom) } }
+            }
+            .overlay {
+                if it.turns.isEmpty {
+                    ContentUnavailableView("Hold the ring and speak", systemImage: "character.bubble",
+                                           description: Text("In Spanish or English, and it says it in Chinese.\n\nWhen they answer, hold it close to them.\n\nNothing is saved."))
+                        .allowsHitTesting(false)
+                }
+            }
+            Text(status).font(.headline).foregroundStyle(ring.recordingSince == nil ? Color.secondary : Color.red).padding().frame(maxWidth: .infinity).background(.bar)
+        }
+    }
+
+    private var status: String {
+        if ring.recordingSince != nil { return String(localized: "Listening…") }
+        if it.translating { return String(localized: "Translating…") }
+        return it.problem ?? (it.turns.isEmpty ? String(localized: "Ready") : String(localized: "Tap a phrase to hear it again"))
+    }
+}

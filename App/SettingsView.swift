@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("seal") private var seal = true
     @AppStorage("sealReady") private var sealReady = true
+    @AppStorage("answerAloud") private var answerAloud = true
     @State fileprivate var grok = BotDraft(.grok)
     @State fileprivate var maus = BotDraft(.mausbot)
     @State private var invalid = false
@@ -25,6 +26,9 @@ struct SettingsView: View {
                 }
                 if grok.on { BotSection(draft: $grok, help: String(localized: "Paste the webhook URL and key from your routine.")) }
                 if maus.on { BotSection(draft: $maus, help: String(localized: "In MausBot: bot settings → Advanced → Access → Bot API. Turn it on and paste the whole command here: Narval extracts the address and the key.\n\nIf your MausBot is on Tailscale, the iPhone must be connected to it too.")) }
+                Section {
+                    Toggle("Answer out loud", isOn: $answerAloud)
+                } header: { Text("Ask your notes") } footer: { Text("Hold the ring and start with “Hey Narval”:\n“Hey Narval, what did I think about the trip?”\n\nIt searches your notes on this iPhone. Questions are never sent to your bots.") }
                 BodySection(health: model.health)
                 Section {} footer: {
                     VStack(spacing: 4) {

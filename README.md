@@ -21,6 +21,8 @@ Narval replaces the vendor's app with an open one. Same ring, no firmware change
 - **Captures ideas.** Four taps, talk, four taps. The note downloads itself to your iPhone.
 - **Understands them on the device.** Speech becomes text on the phone, and Apple's on-device model adds a title and a summary when available. The audio never leaves your iPhone.
 - **Puts your AI to work.** The text goes to any agent that accepts a webhook, so a note can become a task, an answer or a next step. Offline notes wait in a queue.
+- **Remembers for you.** Hold the ring and ask "Hey Narval, what did I say about the trip?". It searches your notes on the phone and answers out loud.
+- **Interprets.** "Hey Narval, Chinese mode" turns the ring into a Spanish/English ↔ Chinese interpreter, on the device. Nothing is saved or sent. Needs iOS 26.
 - **Tracks your health data.** Steps, heart rate, blood oxygen on demand and sleep, with history kept on your phone.
 
 ```

@@ -30,7 +30,8 @@ struct NoteDetail: View {
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color(.secondarySystemBackground), in: .rect(cornerRadius: 16))
                 }
-                if let t = note.text, !t.isEmpty {
+                if note.isQuestion == true { answer(note) }
+                else if let t = note.text, !t.isEmpty {
                     ForEach(Array(paragraphs(t).enumerated()), id: \.offset) { _, p in
                         Text(p).font(.system(.title3, design: .serif)).lineSpacing(7).textSelection(.enabled)
                     }
@@ -38,7 +39,7 @@ struct NoteDetail: View {
                     Text(note.isSilent ? String(localized: "No speech was detected in this recording.") : note.lastError ?? String(localized: "Transcribing…")).foregroundStyle(.secondary)
                     if note.lastError != nil || note.isSilent { Button("Transcribe again", systemImage: "arrow.clockwise") { Task { await model.retry(note) } } }
                 }
-                delivery(note)
+                if note.isQuestion != true { delivery(note) }
             }
             .padding(.horizontal, 22).padding(.vertical, 12)
             .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
@@ -47,7 +48,7 @@ struct NoteDetail: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if let t = note.text, !t.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) { Button("Edit", systemImage: "pencil") { editing = true } }
+                if note.isQuestion != true { ToolbarItem(placement: .topBarTrailing) { Button("Edit", systemImage: "pencil") { editing = true } } }
                 ToolbarItem(placement: .topBarTrailing) { ShareLink(item: t) }
                 ToolbarItem(placement: .topBarTrailing) { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = t } }
             }
@@ -58,6 +59,17 @@ struct NoteDetail: View {
         .task { do { try player.load(model.outbox.audioURL(id)) } catch { model.error = error.localizedDescription } }
         .onAppear { RingLog.add("detalle visible") }
         .onDisappear { player.stop(); RingLog.add("detalle cerrado") }
+    }
+
+    @ViewBuilder private func answer(_ note: Note) -> some View {
+        Text(note.answer ?? String(localized: "Looking through your notes…")).font(.system(.title3, design: .serif)).lineSpacing(7).textSelection(.enabled)
+        let sources = (note.sources ?? []).compactMap { id in model.notes.first { $0.id == id } }
+        if !sources.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("From your notes").font(.caption.bold()).foregroundStyle(.secondary)
+                ForEach(sources) { s in NavigationLink(value: s.id) { Label(s.displayTitle, systemImage: "waveform").multilineTextAlignment(.leading) } }
+            }
+        }
     }
 
     @ViewBuilder private func delivery(_ note: Note) -> some View {

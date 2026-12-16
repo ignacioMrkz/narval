@@ -32,10 +32,13 @@
 	<string>To turn your notes into text on your iPhone.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
+	<key>OwnerName</key>
+	<string>$(OWNER_NAME)</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>bluetooth-central</string>
 		<string>fetch</string>
+		<string>audio</string>
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>

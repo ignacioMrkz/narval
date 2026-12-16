@@ -19,6 +19,11 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
     /// Pedida a mano para estos bots, aunque sea anterior a conectarlos o esten apagados.
     public var requested: [Destination]?
 
+    /// "Narval, ¿...?": se responde con las demas notas y no va a ningun bot.
+    public var isQuestion: Bool?
+    public var answer: String?
+    public var sources: [UUID]?
+
     /// Ya se aviso de que no salia, para no repetir el aviso en cada reintento.
     public var warned: Bool?
 
@@ -40,7 +45,7 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
         guard deletedAt == nil, text?.isEmpty == false else { return [] }
         return Destination.allCases.filter { d in
             guard !deliveredTo.contains(d) else { return false }
-            return requested?.contains(d) == true || (!isLong && active[d].map { recordedAt >= $0 } == true)
+            return requested?.contains(d) == true || (!isLong && isQuestion != true && active[d].map { recordedAt >= $0 } == true)
         }
     }
 

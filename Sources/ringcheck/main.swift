@@ -210,4 +210,33 @@ check(resent.pending([:]) == [.grok] && resent.isDue(), "corregir y reenviar la 
 check(try hook.request(for: resent).value(forHTTPHeaderField: "Idempotency-Key") != hook.request(for: note).value(forHTTPHeaderField: "Idempotency-Key"), "la correccion no parece un duplicado")
 resent.markDelivered(.grok)
 check(resent.pending([.grok: .distantPast]).isEmpty, "la correccion se envia una sola vez")
+// Preguntar a las notas
+check(Recall.question(in: "Narval, ¿qué pensé de la casa?") == "¿Qué pensé de la casa?" && Recall.question(in: "Oye Naval qué dije ayer") == "Qué dije ayer", "pregunta: se reconoce, aunque el dictado escriba naval")
+check(Recall.question(in: "Comprar pan y leche") == nil && Recall.question(in: "Narval.") == nil && Recall.question(in: "La app Narval funciona bien") == nil, "pregunta: una nota normal no lo es")
+check(["Hey Narval, ¿qué dije hoy?", "Heri Narval, ¿qué dije hoy", "Hoy en Narval, qué pensé sobre la casa?", "Oye, Narval, ¿qué pensé sobre la casa?", "Einarvar qué dije hoy", "Heinarval, ¿qué dije hoy?", "Kevin Narval, qué dice hoy", "Heavy Narval, dime qué pensé del viaje", "E Narval, que dije ayer", "Narvel que dije ayer", "Einnarbol, dónde está Marta?", "Einarvol donde esta Marta", "Ey Nárbol dónde está Marta", "En árbol, ¿dónde está Marta?", "Einar vol qué dije ayer", "Hey nar val qué dije ayer", "El Narval que dije ayer"].allSatisfy { Recall.question(in: $0).map { !$0.lowercased().contains("nar") && !$0.lowercased().contains("rbol") } == true }, "pregunta: 'Hey Narval' como lo escribe el dictado")
+check(["Narval necesita un icono nuevo", "Hoy en Narval hemos arreglado el sueño", "Esto es para Narval, ¿vale?", "Idea para Narval: que vibre al acabar", "Para Narval, que vibre al acabar", "Carnaval, qué hacemos este año", "Un árbol, ¿dónde lo planto?", "Con Arnaldo, qué hacemos", "Quedar con Marta, ¿dónde comemos?", "Ana va al médico, cuándo la llamo"].allSatisfy { Recall.question(in: $0) == nil }, "pregunta: una nota sobre Narval no lo es")
+check(Recall.asksWhen("¿Cuándo sale mi vuelo?") && Recall.asksWhen("¿Qué día llega?") && !Recall.asksWhen("¿Dónde está Marta?"), "pregunta: la fecha, solo si se pide")
+check(Recall.interpreter(in: "Hey Narval, modo chino") == true && Recall.interpreter(in: "Einnarbol, modo chino.") == true && Recall.interpreter(in: "Hey Narval, para") == false && Recall.interpreter(in: "Hey Narval, apaga el modo chino") == false, "interprete: se enciende y se apaga con la voz")
+check(Recall.interpreter(in: "Hey Narval, ¿qué dije del viaje a China?") == nil && Recall.interpreter(in: "Modo chino para la app") == nil && Recall.interpreter(in: "Para mañana comprar pan") == nil, "interprete: ni preguntas ni notas lo encienden")
+check(Interpret.pick([.init(.es, "Where is the nearest Subway Station", 0.83), .init(.en, "Where is the nearest subway station?", 0.93), .init(.zh, "Where is therors subastation.", 0.76)])?.tongue == .en
+    && Interpret.pick([.init(.es, "En la cuenta, por favor", 0.93), .init(.en, "La Cuenta, por favor.", 0.54), .init(.zh, "Lauenta purtabor", 0.28)])?.tongue == .es
+    && Interpret.pick([.init(.es, "", 0), .init(.en, "Mayo Hua Sheng.", 0.35), .init(.zh, "没有花生", 1)])?.tongue == .zh && Interpret.pick([.init(.es, "", 0), .init(.zh, "", 0)]) == nil, "interprete: sabe en que idioma se ha hablado")
+let askBox = try Outbox(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+var memory: [Note] = []
+for (i, t) in ["Los splits del salón no enfrían bien, hay que limpiar los filtros.", "La casa del pueblo necesita un tejado nuevo.", "Comprar leche, huevos y pan.", "Llamar al seguro del coche.", "El vuelo a Lisboa sale a las ocho."].enumerated() {
+    var n = try await askBox.add(Recording(startedAt: Date().addingTimeInterval(Double(-i) * 86400), frames: Array(repeating: audio[0].data.dropFirst(6).prefix(40), count: 50)))
+    n.text = t; memory.append(n)
+}
+let byWord = await RecallIndex.shared.search("¿Qué pensé de la casa del pueblo?", in: memory)
+check(byWord.first?.note.id == memory[1].id && byWord[0].sure, "pregunta: encuentra la nota por palabras")
+let yesterday = await RecallIndex.shared.search("¿Qué dije ayer?", in: memory)
+check(yesterday.map(\.note.id) == [memory[1].id], "pregunta: 'ayer' trae solo lo de ayer")
+if await RecallIndex.shared.prepare() {
+    let byMeaning = await RecallIndex.shared.search("¿Qué dije de la calefacción y el aire acondicionado?", in: memory)
+    check(byMeaning.first?.note.id == memory[0].id, "pregunta: encuentra la nota por significado")
+}
+let nothing = await RecallIndex.shared.search("¿Qué dije de los dinosaurios?", in: memory)
+check(!nothing.contains(where: \.sure), "pregunta: si no hay nada, no se lo inventa")
+var asked = memory[0]; asked.isQuestion = true
+check(asked.pending([.grok: .distantPast]).isEmpty, "pregunta: no va a los bots")
 print("TODO OK")

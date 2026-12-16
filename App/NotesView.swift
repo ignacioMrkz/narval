@@ -6,10 +6,13 @@ struct NotesView: View {
     @EnvironmentObject private var ring: RingClient
     @State private var path: [UUID] = []
     @State private var query = ""
+    /// Desaparece al cerrarlo o al hacer la primera pregunta.
+    @AppStorage("askTipDone") private var askTipDone = false
     @State private var editMode = EditMode.inactive
     @State private var selected = Set<UUID>()
     @State private var sheet: Sheet?
     @State private var undo: [UUID] = []
+    @ObservedObject private var interpreter = Interpreter.shared
 
     private enum Sheet: String, Identifiable { case settings, trash; var id: String { rawValue } }
     private var editing: Bool { editMode == .active }
@@ -51,6 +54,7 @@ struct NotesView: View {
             .refreshable { ring.syncNow(); await model.process() }
             .toolbar { toolbar }
             .toolbar(editing ? .hidden : .automatic, for: .tabBar)
+            .fullScreenCover(isPresented: .init(get: { interpreter.until != nil }, set: { if !$0 { interpreter.stop() } })) { InterpreterView() }
             .sheet(item: $sheet) { s in if s == .settings { SettingsView() } else { TrashView() } }
             .safeAreaInset(edge: .bottom) { if !undo.isEmpty { undoBar } }
             .animation(.snappy, value: undo)
@@ -66,6 +70,15 @@ struct NotesView: View {
     private var browseList: some View {
         List {
             if query.isEmpty { Section { RingCard() } }
+            if query.isEmpty, !askTipDone, ring.holdToTalk, !model.notes.isEmpty {
+                Section {
+                    HStack {
+                        Label("Hold the ring and ask: “Hey Narval, what did I say today?”", systemImage: "sparkles").font(.subheadline)
+                        Spacer()
+                        Button("Close", systemImage: "xmark") { withAnimation { askTipDone = true } }.labelStyle(.iconOnly).font(.caption.bold()).foregroundStyle(.secondary).buttonStyle(.borderless)
+                    }
+                }
+            }
             ForEach(groups, id: \.day) { group in
                 Section(dayTitle(group.day)) {
                     ForEach(group.notes) { note in
@@ -101,6 +114,9 @@ struct NotesView: View {
         } else {
             ToolbarItem(placement: .topBarTrailing) {
                 Button("Select") { selected = []; withAnimation { editMode = .active } }.disabled(model.notes.isEmpty)
+            }
+            if Interpreter.supported {
+                ToolbarItem(placement: .topBarTrailing) { Button("Chinese mode", systemImage: "character.bubble") { interpreter.start() } }
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu("More", systemImage: "ellipsis") {
@@ -146,6 +162,7 @@ struct NoteRow: View {
     struct LongActions { let send, delete: () -> Void }
 
     private var preview: String? {
+        if note.isQuestion == true { return note.answer }
         if let s = note.summary, !s.isEmpty { return s }
         return note.text.flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -168,6 +185,7 @@ struct NoteRow: View {
                 .foregroundStyle(note.isSilent ? .secondary : .primary)
             if let preview { Text(preview).font(.subheadline).foregroundStyle(.secondary).lineLimit(2) }
             HStack(spacing: 5) {
+                if note.isQuestion == true { Image(systemName: "sparkles").accessibilityLabel("Question") }
                 Text(note.recordedAt, format: .dateTime.hour().minute())
                 Text("·")
                 Text(Duration.seconds(note.duration.rounded()), format: .time(pattern: .minuteSecond))
