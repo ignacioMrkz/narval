@@ -42,8 +42,11 @@ final class AppModel: ObservableObject {
             .removeDuplicates()
             .sink { [weak self] in self?.island.show($0) }
             .store(in: &bag)
+        ring.$recordingSince.combineLatest(ring.$liveHold).map { since, live in live ? nil : since }.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main).sink { since in Task { await Interpreter.shared.fourTaps(since) } }.store(in: &bag)
+        Interpreter.shared.stopRing = { [weak self] in self?.ring.stopRecording() }
         // Al volver a hablar, se calla.
-        ring.$recordingSince.removeDuplicates().sink { if $0 != nil { Voice.shared.stop() } }.store(in: &bag)
+        ring.$recordingSince.removeDuplicates().sink { if $0 != nil { Voice.shared.stop(); Interpreter.shared.keepAlive() } }.store(in: &bag)
         ring.$recordingSince.removeDuplicates().sink { [weak self] in LongRecordingAlert.update(since: $0, live: self?.ring.liveHold == true) }.store(in: &bag)
         Task {
             #if DEBUG

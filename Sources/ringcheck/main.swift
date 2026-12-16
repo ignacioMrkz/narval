@@ -221,6 +221,13 @@ check(Recall.interpreter(in: "Hey Narval, ¿qué dije del viaje a China?") == ni
 check(Interpret.pick([.init(.es, "Where is the nearest Subway Station", 0.83), .init(.en, "Where is the nearest subway station?", 0.93), .init(.zh, "Where is therors subastation.", 0.76)])?.tongue == .en
     && Interpret.pick([.init(.es, "En la cuenta, por favor", 0.93), .init(.en, "La Cuenta, por favor.", 0.54), .init(.zh, "Lauenta purtabor", 0.28)])?.tongue == .es
     && Interpret.pick([.init(.es, "", 0), .init(.en, "Mayo Hua Sheng.", 0.35), .init(.zh, "没有花生", 1)])?.tongue == .zh && Interpret.pick([.init(.es, "", 0), .init(.zh, "", 0)]) == nil, "interprete: sabe en que idioma se ha hablado")
+check(Pinyin.of("我想去银行，行吗？") == "Wǒ xiǎng qù yínháng, xíng ma?" && Pinyin.of("音乐很好听") == "Yīnyuè hěn hǎotīng" && Pinyin.of("请问女厕所在哪里？").contains("nǚ") && Pinyin.of("多少钱？").hasSuffix("qián?") && Pinyin.of("你不能吃，不客气") == "Nǐ bù néng chī, bú kèqì", "pinyin: con tonos y la lectura correcta")
+func tone(_ s: Double, _ a: Float) -> [Float] { (0..<Int(s * 16000)).map { a * sin(Float($0) * 0.08) + Float.random(in: -0.001...0.001) } }
+var ph = Phrases(), got: [Double] = [], drafts = 0
+for chunk in [tone(1, 0), tone(3, 0.1), tone(1, 0), tone(0.1, 0.3), tone(1, 0), tone(2, 0.1), tone(1.5, 0)] {
+    for e in ph.feed(chunk) { if case .phrase(let s) = e { got.append(Double(s.count) / 16000) } else { drafts += 1 } }
+}
+check(got.count == 2 && abs(got[0] - 4.1) < 0.2 && abs(got[1] - 3.1) < 0.2 && drafts >= 2 && ph.finish() == nil, "micro: parte por silencios, da borradores y no cuenta un golpe")
 let askBox = try Outbox(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
 var memory: [Note] = []
 for (i, t) in ["Los splits del salón no enfrían bien, hay que limpiar los filtros.", "La casa del pueblo necesita un tejado nuevo.", "Comprar leche, huevos y pan.", "Llamar al seguro del coche.", "El vuelo a Lisboa sale a las ocho."].enumerated() {

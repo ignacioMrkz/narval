@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/narval.png" width="220" alt="Narval, a narwhal seal with a ring on its horn"></p>
+<p align="center"><img src="docs/narval.png" width="460" alt="Narval, a narwhal seal with a ring on its horn"></p>
 
 <h1 align="center">Narval</h1>
 <p align="center"><b>Turn your SR116 into an open source AI ring.</b><br>Tap, talk, and your AI agent gets to work.</p>
@@ -22,7 +22,7 @@ Narval replaces the vendor's app with an open one. Same ring, no firmware change
 - **Understands them on the device.** Speech becomes text on the phone, and Apple's on-device model adds a title and a summary when available. The audio never leaves your iPhone.
 - **Puts your AI to work.** The text goes to any agent that accepts a webhook, so a note can become a task, an answer or a next step. Offline notes wait in a queue.
 - **Remembers for you.** Hold the ring and ask "Hey Narval, what did I say about the trip?". It searches your notes on the phone and answers out loud.
-- **Interprets.** "Hey Narval, Chinese mode" turns the ring into a Spanish/English ↔ Chinese interpreter, on the device. Nothing is saved or sent. Needs iOS 26.
+- **Interprets.** "Hey Narval, Chinese mode" turns the ring into a Spanish/English ↔ Chinese interpreter, on the device, with pinyin. Tap 4 times and your iPhone listens and translates as you talk. Nothing is saved or sent. Needs iOS 26.
 - **Tracks your health data.** Steps, heart rate, blood oxygen on demand and sleep, with history kept on your phone.
 
 ```

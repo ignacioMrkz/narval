@@ -37,6 +37,7 @@ targets:
         OwnerName: $(OWNER_NAME)
         WeightKG: $(WEIGHT_KG)
         NSBluetoothAlwaysUsageDescription: To receive voice notes from your ring.
+        NSMicrophoneUsageDescription: To translate a conversation while you talk, in Chinese mode.
         NSSpeechRecognitionUsageDescription: To turn your notes into text on your iPhone.
   AnilloIsla:
     type: app-extension

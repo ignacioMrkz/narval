@@ -132,7 +132,7 @@ public final class RingClient: NSObject, ObservableObject {
     }
 
     /// Mantener pulsado mientras graba termina la nota. Un toque suelto no sirve: el anillo no avisa de el.
-    private func stopRecording() {
+    public func stopRecording() {
         guard let start = recordingSince else { return }
         RingLog.add("parar al mantener pulsado")
         send(RingPacket(cmd: 0x3F))

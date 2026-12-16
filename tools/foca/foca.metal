@@ -1,6 +1,6 @@
 #include <metal_stdlib>
 using namespace metal;
-// Foca original de Narval, modelada con distancias (SDF). accion 0: escucha y aplaude; 1: nada con un pez.
+// Foca original de Narval, modelada con distancias (SDF). accion 0: escucha y aplaude; 1: nada con un pez; 2: cuerpo entero; 3: icono, solo la cabeza.
 struct U { float t; int action; float2 size; };
 struct Hit { float d; int m; float3 q; };
 constant float TAU = 6.2831853;
@@ -38,21 +38,22 @@ static Hit map(float3 p, constant U &u) {
         float c = 0.5 + 0.5 * cos(w * 2);
         float3 tip = mix(float3(0.13, 0.42, 1.02), float3(1.28, 0.72, 0.42), c);
         float arm = cap(s, float3(0.50, 0.55, 0.18), tip, 0.19, 0.13);
-        b = smin(b, arm, 0.14);
+        if (u.action != 3) b = smin(b, arm, 0.14);
         float3 k = q - float3(0, 1.22, 0.10);
         k.xy = rot(k.xy, -0.26 * sin(w)); k.yz = rot(k.yz, 0.10 * cos(w * 2));
         b = smin(b, ell(k, float3(0.66, 0.60, 0.58)), 0.22);
         put(h, b, 1, q);
-        face(h, k, smoothstep(0.06, 0.02, abs(t - 0.54)), u.action == 2 ? 0.9 : 0.5 + 0.5 * sin(w * 2));
-        if (u.action == 2) {  // icono: cuerno de narval en espiral con un anillo
+        face(h, k, smoothstep(0.06, 0.02, abs(t - 0.54)), u.action >= 2 ? 0.9 : 0.5 + 0.5 * sin(w * 2));
+        if (u.action >= 2) {  // cuerno de narval en espiral con un anillo; en el icono, mas corto y grueso para que se vea en pequeno
+            float len = u.action == 3 ? 0.98 : 1.25, fat = u.action == 3 ? 1.25 : 1.0;
             float3 c = k - float3(0, 0.46, 0.22);
             c.yz = rot(c.yz, -0.22); c.xy = rot(c.xy, 0.30);
-            float y = clamp(c.y / 1.25, 0.0, 1.0), r = mix(0.17, 0.02, y);
+            float y = clamp(c.y / len, 0.0, 1.0), r = fat * mix(0.17, 0.02, y);
             float groove = 0.5 + 0.5 * cos(atan2(c.z, c.x) * 2 - c.y * 17);
-            float horn = max(length(c.xz) - r * (0.86 + 0.22 * groove), max(-c.y - 0.15, c.y - 1.25)) * 0.6;
+            float horn = max(length(c.xz) - r * (0.86 + 0.22 * groove), max(-c.y - 0.15, c.y - len)) * 0.6;
             put(h, horn, 8, float3(groove, y, 0));
-            float3 o = c - float3(0, 0.50, 0); o.xy = rot(o.xy, -0.20); o.yz = rot(o.yz, 0.30);
-            put(h, length(float2(length(o.xz) - 0.29, o.y)) - 0.085, 9, o);
+            float3 o = c - float3(0, u.action == 3 ? 0.40 : 0.50, 0); o.xy = rot(o.xy, -0.20); o.yz = rot(o.yz, 0.30);
+            put(h, length(float2(length(o.xz) - 0.29 * fat, o.y)) - 0.085 * fat, 9, o);
         }
     } else {
         float3 q = p; q.y -= 0.14 * sin(w);
@@ -83,8 +84,8 @@ static float3 normal(float3 p, constant U &u) {
 }
 
 static float4 shade(float2 uv, constant U &u) {
-    float3 ro = float3(0, 0.25, 7.5), rd = normalize(float3(uv * (u.action == 0 ? 0.208 : u.action == 2 ? 0.315 : 0.205), -1));
-    ro.y = u.action == 0 ? -0.24 : u.action == 2 ? 0.32 : -0.02; ro.x = u.action == 1 ? 0.10 : 0.0; float d = 4; Hit h; bool hit = false;
+    float3 ro = float3(0, 0.25, 7.5), rd = normalize(float3(uv * (u.action == 0 ? 0.208 : u.action == 2 ? 0.315 : u.action == 3 ? 0.168 : 0.205), -1));
+    ro.y = u.action == 0 ? -0.24 : u.action == 2 ? 0.32 : u.action == 3 ? 0.70 : -0.02; ro.x = u.action == 1 ? 0.10 : u.action == 3 ? 0.17 : 0.0; float d = 4; Hit h; bool hit = false;
     for (int i = 0; i < 160 && d < 11; i++) { h = map(ro + rd * d, u); if (h.d < 0.0012) { hit = true; break; } d += h.d * 0.7; }
     if (!hit) return float4(0);
     float3 p = ro + rd * d, n = normal(p, u), q = h.q;

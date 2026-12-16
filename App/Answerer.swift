@@ -75,6 +75,9 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     static let shared = Voice()
     private let synth = AVSpeechSynthesizer()
     private var started: CheckedContinuation<Bool, Never>?
+    /// El micro esta abierto: usa su sesion de audio y no la cierra.
+    var sharing = false
+    var onFinish: (() -> Void)?
     private var background = UIBackgroundTaskIdentifier.invalid
     private override init() { super.init(); synth.delegate = self }
 
@@ -83,8 +86,10 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
         stop()
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers])
-            try session.setActive(true)
+            if !sharing {
+                try session.setCategory(.playback, mode: .voicePrompt, options: [.duckOthers])
+                try session.setActive(true)
+            }
         } catch { RingLog.add("voz: sin permiso para sonar: \(error.localizedDescription)"); return false }
         background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.finish() }
         let u = AVSpeechUtterance(string: text)
@@ -104,7 +109,8 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     private func report(_ ok: Bool) { started?.resume(returning: ok); started = nil }
     private func finish() {
         guard background != .invalid else { return }
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if !sharing { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        onFinish?()
         UIApplication.shared.endBackgroundTask(background); background = .invalid
     }
 

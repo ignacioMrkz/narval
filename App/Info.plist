@@ -28,6 +28,8 @@
 	<string>$(HEIGHT_CM)</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>To receive voice notes from your ring.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>To translate a conversation while you talk, in Chinese mode.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>To turn your notes into text on your iPhone.</string>
 	<key>NSSupportsLiveActivities</key>

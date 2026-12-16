@@ -923,13 +923,13 @@
         }
       }
     },
-    "In Spanish or English, and it says it in Chinese.\n\nWhen they answer, hold it close to them.\n\nNothing is saved.": {
+    "In Spanish or English, and it says it in Chinese.\n\nWhen they answer, hold it close to them.\n\nOr tap 4 times and talk hands-free: your iPhone listens and translates as you go.\n\nNothing is saved.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "En español o en inglés, y lo dice en chino.\n\nCuando te contesten, mantenlo cerca de la otra persona.\n\nNo se guarda nada."
+            "value": "En español o en inglés, y lo dice en chino.\n\nCuando te contesten, mantenlo cerca de la otra persona.\n\nO toca 4 veces y habla sin manos: tu iPhone escucha y traduce sobre la marcha.\n\nNo se guarda nada."
           }
         }
       }
@@ -2514,6 +2514,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Dijiste: %@"
+          }
+        }
+      }
+    },
+    "Your iPhone is listening…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu iPhone está escuchando…"
           }
         }
       }

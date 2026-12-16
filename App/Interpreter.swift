@@ -8,7 +8,7 @@ import UserNotifications
 @MainActor
 final class Interpreter: ObservableObject {
     static let shared = Interpreter()
-    struct Turn: Identifiable { let id = UUID(); let original: String, translated: String, tongue: Interpret.Tongue }
+    struct Turn: Identifiable { var id = UUID(); let original: String, translated: String, tongue: Interpret.Tongue, pinyin: String; var draft = false }
 
     @Published private(set) var turns: [Turn] = []
     @Published private(set) var translating = false
@@ -16,10 +16,27 @@ final class Interpreter: ObservableObject {
     @Published private(set) var problem: String?
     /// Se apaga solo: si se quedara encendido, las ideas del dia siguiente no se guardarian.
     @Published private(set) var until: Date? { didSet { UserDefaults.standard.set(until, forKey: "interpreterUntil") } }
-    private var since = Date.distantPast
+    /// Se recuerda para que, si iOS cierra la app, una reunion anterior que siga en el anillo no se tome por conversacion.
+    private var since: Date {
+        get { UserDefaults.standard.object(forKey: "interpreterSince") as? Date ?? Date() }
+        set { UserDefaults.standard.set(newValue, forKey: "interpreterSince") }
+    }
     /// El idioma en que has hablado tu la ultima vez: a ese se traduce lo que diga la otra persona.
     private var mine = Interpret.Tongue.es
     private var scratch: Outbox?
+    /// Micro del iPhone: con 4 toques y la pantalla abierta, traduce mientras se habla.
+    @Published private(set) var listening = false
+    var stopRing: () -> Void = {}
+    private var ear: Ear?, finals: [[Float]] = [], draft: [Float]?, pumping = false
+    /// Grabaciones del anillo que el iPhone ya ha traducido al momento, y cuando se apago: ninguna es una nota.
+    private var covered: [Date] {
+        get { UserDefaults.standard.object(forKey: "interpreterCovered") as? [Date] ?? [] }
+        set { UserDefaults.standard.set(Array(newValue.suffix(10)), forKey: "interpreterCovered") }
+    }
+    private var ended: Date {
+        get { UserDefaults.standard.object(forKey: "interpreterEnded") as? Date ?? .distantPast }
+        set { UserDefaults.standard.set(newValue, forKey: "interpreterEnded") }
+    }
     private var timer: Task<Void, Never>?
     private static let idle: TimeInterval = 10 * 60
 
@@ -32,7 +49,12 @@ final class Interpreter: ObservableObject {
     }
 
     func start() { turns = []; problem = nil; since = Date(); touch(); RingLog.add("interprete: encendido"); Task { await check() } }
-    func stop() { until = nil; timer?.cancel(); turns = []; problem = nil; Voice.shared.stop(); RingLog.add("interprete: apagado") }
+    func stop() {
+        if until != nil { ended = Date() }
+        if listening { endListening(); stopRing() }
+        finals = []; draft = nil
+        until = nil; timer?.cancel(); turns = []; problem = nil; Voice.shared.stop(); RingLog.add("interprete: apagado")
+    }
     private func touch() { until = Date().addingTimeInterval(Self.idle); arm() }
     private func arm() {
         timer?.cancel()
@@ -44,7 +66,14 @@ final class Interpreter: ObservableObject {
     }
 
     /// Las grabaciones de antes de encenderlo, y las reuniones, siguen siendo notas.
-    func wants(_ rec: Recording) -> Bool { active && rec.startedAt > since.addingTimeInterval(-5) && rec.duration <= 120 }
+    /// Las empezadas aqui no se guardan, aunque terminen de bajar del anillo despues de apagarlo.
+    func wants(_ rec: Recording) -> Bool {
+        if isCovered(rec) { return true }
+        return rec.startedAt > since.addingTimeInterval(-1) && (active || rec.startedAt < ended) && rec.duration <= 10 * 60
+    }
+    private func isCovered(_ rec: Recording) -> Bool { covered.contains { abs($0.timeIntervalSince(rec.startedAt)) < 10 } }
+    /// Que no se apague a mitad de una grabacion larga de 4 toques.
+    func keepAlive() { if active { until = Date().addingTimeInterval(Self.idle + 5 * 60); arm() } }
 
     // MARK: Descargas
 
@@ -74,6 +103,7 @@ final class Interpreter: ObservableObject {
 
     func handle(_ rec: Recording) async {
         guard #available(iOS 26, *) else { return }
+        guard active, !isCovered(rec) else { RingLog.add("interprete: grabacion de \(rec.duration) s ya traducida o descartada"); return }
         let bg = UIApplication.shared.beginBackgroundTask()
         defer { UIApplication.shared.endBackgroundTask(bg) }
         touch(); translating = true; problem = nil
@@ -99,7 +129,7 @@ final class Interpreter: ObservableObject {
             let target = heard.tongue == .zh ? mine : .zh
             let text = try await Self.translate(heard.text, from: heard.tongue, to: target)
             guard active else { return }
-            turns.append(Turn(original: heard.text, translated: text, tongue: target))
+            turns.append(Turn(original: heard.text, translated: text, tongue: target, pinyin: Pinyin.of(target == .zh ? text : heard.text)))
             let spoken = late ? false : await Voice.shared.say(text, language: target.speech)
             RingLog.add("interprete: \(heard.tongue.rawValue) a \(target.rawValue) en \(String(format: "%.1f", Date().timeIntervalSince(began))) s, voz \(spoken ? "si" : "no"), app \(UIApplication.shared.applicationState == .active ? "abierta" : "en segundo plano")")
             if !spoken, !late { notify(text) }
@@ -110,7 +140,77 @@ final class Interpreter: ObservableObject {
         }
     }
 
-    func `repeat`(_ t: Turn) { Task { _ = await Voice.shared.say(t.translated, language: t.tongue.speech) } }
+    func `repeat`(_ t: Turn) {
+        Voice.shared.stop()
+        ear?.mute(true)
+        Task { if await !Voice.shared.say(t.translated, language: t.tongue.speech) { ear?.mute(false) } }
+    }
+
+    // MARK: 4 toques: micro del iPhone
+
+    /// `since`: cuando ha empezado a grabar el anillo con 4 toques; nil al parar.
+    func fourTaps(_ start: Date?) async {
+        guard #available(iOS 26, *) else { return }
+        guard let start else { if listening { endListening() }; return }
+        // iOS solo deja abrir el micro con la app en pantalla. Si no, se traduce la grabacion del anillo al parar.
+        guard active, !listening, UIApplication.shared.applicationState == .active, await check(), await Ear.permission(), active, !listening else { return }
+        let e = Ear()
+        do {
+            try e.start { [weak self] event in Task { @MainActor in self?.heard(event) } }
+            ear = e; listening = true; problem = nil
+            Voice.shared.sharing = true
+            Voice.shared.onFinish = { [weak self] in self?.ear?.mute(false) }
+            covered.append(start)
+            RingLog.add("interprete: micro del iPhone abierto")
+        } catch { e.stop(); RingLog.add("interprete: sin micro: \(error)") }
+    }
+
+    private func endListening() {
+        ear?.stop(); ear = nil; listening = false
+        Voice.shared.sharing = false; Voice.shared.onFinish = nil
+        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        RingLog.add("interprete: micro del iPhone cerrado")
+    }
+
+    private func heard(_ e: Phrases.Event) {
+        guard active else { return }
+        switch e { case .draft(let s): draft = s; case .phrase(let s): finals.append(s); draft = nil }
+        guard !pumping else { return }
+        pumping = true
+        Task {
+            while true {
+                if !finals.isEmpty { await phrase(finals.removeFirst(), draft: false) }
+                else if let d = draft { draft = nil; await phrase(d, draft: true) }
+                else { break }
+            }
+            pumping = false
+        }
+    }
+
+    /// El borrador se va reescribiendo en el mismo sitio hasta que la frase acaba.
+    private func phrase(_ samples: [Float], draft isDraft: Bool) async {
+        guard #available(iOS 26, *), let url = try? Ear.write(samples) else { return }
+        keepAlive()
+        let began = Date()
+        let all = await Interpret.hear(url)
+        try? FileManager.default.removeItem(at: url)
+        guard active else { return }
+        if !isDraft, all.contains(where: { $0.tongue != .zh && Recall.interpreter(in: $0.text) == false }) { stop(); return }
+        let open = turns.last?.draft == true ? turns.last : nil
+        guard let h = Interpret.pick(all) else { if !isDraft, open != nil { turns.removeLast() }; return }
+        if h.tongue != .zh, !isDraft { mine = h.tongue }
+        let target = h.tongue == .zh ? mine : .zh
+        do {
+            let text = try await Self.translate(h.text, from: h.tongue, to: target)
+            guard active else { return }
+            var t = Turn(original: h.text, translated: text, tongue: target, pinyin: Pinyin.of(target == .zh ? text : h.text), draft: isDraft)
+            if let open { t.id = open.id; turns[turns.count - 1] = t } else { turns.append(t) }
+            if !isDraft { RingLog.add("interprete: al momento, \(h.tongue.rawValue) a \(target.rawValue), \(String(format: "%.1f", Double(samples.count) / Double(Phrases.rate))) s de voz en \(String(format: "%.1f", Date().timeIntervalSince(began))) s") }
+        } catch {
+            RingLog.add("interprete: fallo al momento: \(error)")
+            if !isDraft { if open != nil { turns.removeLast() }; problem = String(localized: "Could not translate that. Try again.") }
+        }
+    }
 
     private func fail(_ text: String) {
         problem = text
@@ -150,7 +250,10 @@ struct InterpreterView: View {
             .navigationTitle("Chinese mode").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("End") { it.stop() }.bold() } }
         }
-        .task { await it.check() }
+        .task { if await it.check() { _ = await Ear.permission() } }  // ahora, y no a mitad de una frase
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { n in
+            if n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue { Task { await it.fourTaps(nil) } }
+        }
         .translationTask(pair) { session in
             do { try await session.prepareTranslation(); await next() }
             catch { RingLog.add("interprete: idioma sin descargar: \(error)"); await MainActor.run { downloading = false }; await it.check() }
@@ -185,6 +288,7 @@ struct InterpreterView: View {
                             Button { it.repeat(t) } label: {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(t.original).font(.subheadline).foregroundStyle(.secondary)
+                                    Text(t.pinyin).font(.subheadline).foregroundStyle(last ? Color.accentColor : .secondary)
                                     Text(t.translated).font(.system(size: last ? 40 : 22, weight: .semibold)).foregroundStyle(last ? .primary : .secondary)
                                 }
                                 .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
@@ -194,12 +298,12 @@ struct InterpreterView: View {
                     }
                     .padding(24)
                 }
-                .onChange(of: it.turns.count) { withAnimation { proxy.scrollTo(it.turns.last?.id, anchor: .bottom) } }
+                .onChange(of: it.turns.last?.translated) { withAnimation { proxy.scrollTo(it.turns.last?.id, anchor: .bottom) } }
             }
             .overlay {
                 if it.turns.isEmpty {
                     ContentUnavailableView("Hold the ring and speak", systemImage: "character.bubble",
-                                           description: Text("In Spanish or English, and it says it in Chinese.\n\nWhen they answer, hold it close to them.\n\nNothing is saved."))
+                                           description: Text("In Spanish or English, and it says it in Chinese.\n\nWhen they answer, hold it close to them.\n\nOr tap 4 times and talk hands-free: your iPhone listens and translates as you go.\n\nNothing is saved."))
                         .allowsHitTesting(false)
                 }
             }
@@ -208,6 +312,7 @@ struct InterpreterView: View {
     }
 
     private var status: String {
+        if it.listening { return String(localized: "Your iPhone is listening…") }
         if ring.recordingSince != nil { return String(localized: "Listening…") }
         if it.translating { return String(localized: "Translating…") }
         return it.problem ?? (it.turns.isEmpty ? String(localized: "Ready") : String(localized: "Tap a phrase to hear it again"))
