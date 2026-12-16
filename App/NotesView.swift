@@ -42,7 +42,7 @@ struct NotesView: View {
                 else if model.notes.isEmpty {
                     ContentUnavailableView("No notes yet", systemImage: "waveform",
                                            description: Text(ring.holdToTalk
-                                               ? "Hold the ring and speak to send a creative idea.\n\nTap 4 times to record a meeting, and 4 more to stop."
+                                               ? "**Hold the ring** and speak to send a creative idea.\n\n**Say “Hey Narval”** first to ask your notes: “Hey Narval, what did I say today?”\n\n**Tap 4 times** to record a meeting, and 4 more to stop."
                                                : "Tap the ring 4 times, speak, then tap 4 more times."))
                         .allowsHitTesting(false)
                 }
