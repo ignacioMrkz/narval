@@ -24,6 +24,8 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>HeightCM</key>
+	<string>$(HEIGHT_CM)</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>To receive voice notes from your ring.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
@@ -41,5 +43,7 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
+	<key>WeightKG</key>
+	<string>$(WEIGHT_KG)</string>
 </dict>
 </plist>

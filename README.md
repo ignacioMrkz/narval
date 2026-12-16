@@ -21,7 +21,7 @@ Narval replaces the vendor's app with an open one. Same ring, no firmware change
 - **Captures ideas.** Four taps, talk, four taps. The note downloads itself to your iPhone.
 - **Understands them on the device.** Speech becomes text on the phone, and Apple's on-device model adds a title and a summary when available. The audio never leaves your iPhone.
 - **Puts your AI to work.** The text goes to any agent that accepts a webhook, so a note can become a task, an answer or a next step. Offline notes wait in a queue.
-- **Tracks your health data.** Steps, heart rate, blood oxygen and sleep, with history kept on your phone.
+- **Tracks your health data.** Steps, heart rate, blood oxygen on demand and sleep, with history kept on your phone.
 
 ```
 ring  ──Bluetooth──▶  iPhone  ──speech to text──▶  webhook  ──▶  your AI agent

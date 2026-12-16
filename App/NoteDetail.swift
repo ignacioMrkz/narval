@@ -7,6 +7,7 @@ struct NoteDetail: View {
     let delete: () -> Void
     @EnvironmentObject private var model: AppModel
     @StateObject private var player = Player()
+    @State private var editing = false
 
     var body: some View {
         if let note = model.notes.first(where: { $0.id == id }) { content(note) }
@@ -46,12 +47,14 @@ struct NoteDetail: View {
         .toolbar(.hidden, for: .tabBar)
         .toolbar {
             if let t = note.text, !t.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) { Button("Edit", systemImage: "pencil") { editing = true } }
                 ToolbarItem(placement: .topBarTrailing) { ShareLink(item: t) }
                 ToolbarItem(placement: .topBarTrailing) { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = t } }
             }
             ToolbarItem(placement: .topBarTrailing) { Button("Delete", systemImage: "trash", role: .destructive, action: delete) }
         }
         .safeAreaInset(edge: .bottom) { PlayerBar(player: player) }
+        .sheet(isPresented: $editing) { NoteEditor(note: note, player: player) }
         .task { do { try player.load(model.outbox.audioURL(id)) } catch { model.error = error.localizedDescription } }
         .onAppear { RingLog.add("detalle visible") }
         .onDisappear { player.stop(); RingLog.add("detalle cerrado") }
@@ -86,6 +89,51 @@ struct NoteDetail: View {
         return stride(from: 0, to: sentences.count, by: 3).map {
             sentences[$0..<min($0 + 3, sentences.count)].joined().trimmingCharacters(in: .whitespacesAndNewlines)
         }
+    }
+}
+
+/// Corregir la transcripcion, con el audio a mano para comprobar lo que se dijo.
+private struct NoteEditor: View {
+    let note: Note
+    @ObservedObject var player: Player
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var asking = false
+    @FocusState private var focused: Bool
+
+    init(note: Note, player: Player) { self.note = note; self.player = player; _text = State(initialValue: note.text ?? "") }
+
+    private var clean: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var changed: Bool { !clean.isEmpty && clean != note.text }
+    /// Bots que tienen el texto anterior y siguen conectados.
+    private var bots: [Destination] { note.deliveredTo.filter { $0.webhook != nil } }
+
+    var body: some View {
+        NavigationStack {
+            TextEditor(text: $text).font(.system(.title3, design: .serif)).lineSpacing(5).focused($focused)
+                .padding(.horizontal, 16)
+                .safeAreaInset(edge: .bottom) { PlayerBar(player: player) }
+                .navigationTitle("Edit note").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Save") { if bots.isEmpty { save([]) } else { focused = false; asking = true } }.disabled(!changed)
+                            .confirmationDialog("Send the corrected note again?", isPresented: $asking, titleVisibility: .visible) {
+                                Button("Save and send again") { save(bots) }
+                                Button("Save only") { save([]) }
+                            } message: { Text("\(bots.map(\.name).formatted(.list(type: .and))) already has the previous text.") }
+                    }
+                }
+        }
+        .interactiveDismissDisabled(changed)
+        .onAppear { focused = true }
+    }
+
+    private func save(_ to: [Destination]) {
+        let new = clean
+        Task { await model.correct(note, new, resendTo: to) }
+        dismiss()
     }
 }
 

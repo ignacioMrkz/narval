@@ -11,11 +11,13 @@ import UserNotifications
 final class AppModel: ObservableObject {
     @Published private(set) var notes: [Note] = []
     @Published private(set) var trash: [Note] = []
-    let health = HealthStore(url: .applicationSupportDirectory.appending(path: Demo.on ? "demo.json" : "salud.json"))
+    let health = HealthStore(url: .applicationSupportDirectory.appending(path: Demo.on ? "demo.json" : "salud.json"),
+                             profile: Profile(height: AppModel.info("HeightCM") ?? 170, weight: AppModel.info("WeightKG") ?? 70))
+    /// Valores de partida que cada uno puede poner en .env.local; se cambian en Ajustes.
+    private static func info(_ k: String) -> Int? { (Bundle.main.object(forInfoDictionaryKey: k) as? String).flatMap(Int.init) }
     private var described = Set<UUID>()
     @Published var error: String?
-    let ring = RingClient(clearsRing: true, demo: Demo.on,
-                          longNoteMinutes: UserDefaults.standard.object(forKey: "longNoteMinutes") as? Double ?? 10)
+    let ring = RingClient(clearsRing: true, demo: Demo.on)
     let outbox: Outbox
     let island = SealIsland()
     private var bag = Set<AnyCancellable>()
@@ -89,6 +91,12 @@ final class AppModel: ObservableObject {
         await reload()
     }
 
+    func correct(_ note: Note, _ text: String, resendTo: [Destination]) async {
+        described.remove(note.id)
+        await each([note.id]) { $0.correct(text, resendTo: resendTo) }
+        await process()
+    }
+
     func retry(_ note: Note) async {
         var n = note
         if n.text?.isEmpty != false { n.text = nil; n.status = .needsText } else { n.status = .needsSend }
@@ -99,6 +107,13 @@ final class AppModel: ObservableObject {
 
     func send(_ note: Note, to d: Destination) async {
         await each([note.id]) { $0.requested = ($0.requested ?? []).filter { $0 != d } + [d] }
+        await resend([note.id])
+    }
+
+    /// Nota larga aprobada: va a los bots encendidos, aunque aun se este transcribiendo.
+    func sendLong(_ note: Note) async {
+        let bots = Array(active.keys)
+        await each([note.id]) { $0.requested = bots }
         await resend([note.id])
     }
 

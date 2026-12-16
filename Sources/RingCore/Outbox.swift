@@ -40,12 +40,35 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
         guard deletedAt == nil, text?.isEmpty == false else { return [] }
         return Destination.allCases.filter { d in
             guard !deliveredTo.contains(d) else { return false }
-            return requested?.contains(d) == true || active[d].map { recordedAt >= $0 } == true
+            return requested?.contains(d) == true || (!isLong && active[d].map { recordedAt >= $0 } == true)
         }
+    }
+
+    /// Las de mas de 5 minutos suelen ser sin querer: se guardan, pero no salen hasta que lo pidas.
+    public static let longSeconds: TimeInterval = 300
+    public var isLong: Bool { duration > Self.longSeconds }
+    /// Nota larga que habria salido sola y espera a que la envies o la borres.
+    public func awaitsDecision(_ active: [Destination: Date]) -> Bool {
+        isLong && deletedAt == nil && !isSilent && deliveredTo.isEmpty && requested?.isEmpty != false && active.values.contains { recordedAt >= $0 }
     }
     public func hasFailed(_ active: [Destination: Date]) -> Bool { lastError != nil && !pending(active).isEmpty }
     public mutating func markDelivered(_ d: Destination) {
         delivered = deliveredTo + [d]; requested?.removeAll { $0 == d }; status = .sent
+    }
+
+    /// Veces que se ha corregido y vuelto a enviar.
+    public var revision: Int?
+    /// Cambia en cada reenvio: con la misma clave, un bot puede tomar la correccion por un duplicado.
+    public var sendKey: String { revision.map { "\(id.uuidString)-\($0)" } ?? id.uuidString }
+
+    /// Texto corregido a mano. `resendTo`: bots que ya tenian la version anterior y deben recibir esta.
+    public mutating func correct(_ new: String, resendTo: [Destination] = []) {
+        text = new; titleVersion = nil  // el titulo y el resumen se rehacen
+        guard !resendTo.isEmpty else { return }
+        delivered = deliveredTo.filter { !resendTo.contains($0) }
+        requested = (requested ?? []).filter { !resendTo.contains($0) } + resendTo
+        revision = (revision ?? 0) + 1; status = .needsSend
+        clearFailure()
     }
 
     public var isSilent: Bool { text?.isEmpty == true || (text == nil && lastError == "No speech detected") }
@@ -141,14 +164,14 @@ public struct Webhook: Sendable {
         var r = URLRequest(url: url, timeoutInterval: 30 + Double(wait))
         r.httpMethod = "POST"
         r.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        r.setValue(n.id.uuidString, forHTTPHeaderField: "Idempotency-Key")
+        r.setValue(n.sendKey, forHTTPHeaderField: "Idempotency-Key")
         if let secret, !secret.isEmpty { r.setValue("Bearer \(secret)", forHTTPHeaderField: "Authorization") }
         let e = JSONEncoder(); e.dateEncodingStrategy = .iso8601
         let text = n.text ?? ""
         switch kind {
         case .grok:
             struct Body: Encodable { let id, text, context, source: String; let recordedAt: Date; let duration: Double }
-            r.httpBody = try e.encode(Body(id: n.id.uuidString, text: text, context: text, source: "narval",
+            r.httpBody = try e.encode(Body(id: n.sendKey, text: text, context: text, source: "narval",
                                            recordedAt: n.recordedAt, duration: n.duration))
         case .mausbot:
             struct Body: Encodable { let message: String; let wait: Int }

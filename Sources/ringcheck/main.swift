@@ -90,39 +90,6 @@ check(LiveNote.supported(firmware: 134) && !LiveNote.supported(firmware: 152) &&
 s = RingSync(clearsRing: true); _ = s.receive(pkt(RingCommand.audioState, [0x10, 0]))
 check(s.receive(pkt(RingCommand.audioState, [0, 0])).first == .recording(false), "V134: fin de grabacion con estado 0")
 
-// Notas largas: preguntar antes de bajar (captura = 27,6 s)
-let stop = pkt(RingCommand.stopTransfer, [])
-func longSync() -> RingSync {
-    var s = RingSync(clearsRing: true, longNoteThreshold: 20)  // umbral 20 s
-    _ = s.receive(pkt(RingCommand.audioState, [0x10, 0]))
-    _ = s.receive(pkt(RingCommand.audioState, [0x40, 0]))
-    _ = s.step(.askCount)
-    _ = s.receive(pkt(RingCommand.fileCount, [1, 0]))
-    return s
-}
-s = longSync(); acts = s.receive(audio[0])
-check(s.isWaiting && abs((s.waitingSeconds ?? 0) - 27.6) < 0.5, "nota larga: se para y pregunta su duracion")
-check(acts.contains(.send(stop)), "nota larga: para la transferencia")
-check(!audio.dropFirst().flatMap { s.receive($0) }.contains(.save), "nota larga: no baja hasta decidir")
-acts = s.decideLong(.download)
-check(!s.isWaiting && !acts.isEmpty, "nota larga: 'descargar' reanuda")
-_ = s.step(.askCount); _ = s.receive(pkt(RingCommand.fileCount, [1, 0]))
-check(audio.flatMap { s.receive($0) }.contains(.save), "nota larga aprobada: se baja entera")
-
-s = longSync(); _ = s.receive(audio[0])
-check(s.decideLong(.later) == [.idle] && !s.isBusy, "nota larga: 'mas tarde' no baja")
-_ = s.start(); _ = s.step(.askCount); _ = s.receive(pkt(RingCommand.fileCount, [1, 0]))
-check(s.receive(audio[0]).contains(.send(stop)) && !s.isBusy, "nota larga pospuesta: no vuelve a preguntar")
-
-s = longSync(); _ = s.receive(audio[0]); _ = s.decideLong(.discard)
-_ = s.step(.askCount); _ = s.receive(pkt(RingCommand.fileCount, [1, 0]))
-acts = audio.flatMap { s.receive($0) }
-check(!acts.contains(.save), "nota larga: 'borrar' la baja pero no la guarda")
-
-var sc = RingSync(clearsRing: true, longNoteThreshold: 600)  // 10 min
-_ = sc.receive(pkt(RingCommand.audioState, [0x10, 0])); _ = sc.receive(pkt(RingCommand.audioState, [0x40, 0]))
-_ = sc.step(.askCount); _ = sc.receive(pkt(RingCommand.fileCount, [1, 0]))
-check(sc.receive(audio[0]) == [] && !sc.isWaiting, "nota corta con umbral activo: se baja sola")
 
 // Salud: trama de pasos real del anillo y un registro de historial construido
 let stepPkt = packets.first { $0.cmd == 0x1D }!
@@ -130,10 +97,23 @@ let day = HealthParser.steps(stepPkt.data, now: rec.startedAt)
 check(day != nil, "pasos: \(day!.steps), \(day!.kcal) kcal, \(day!.meters) m")
 let nowPkt = RingClock.packet(now: rec.startedAt)
 let one = HealthParser.records(nowPkt.data.prefix(6) + Data([72, 97, 0, 0, 0, 0, 0, 0]), now: rec.startedAt)
-check(one.map(\.value) == [72, 97] && one[0].date == rec.startedAt, "historial: pulso, oxigeno y hora")
+check(one.map(\.value) == [72] && one[0].kind == .heart && one[0].date == rec.startedAt, "historial: pulso y hora, sin el oxigeno inventado")
+let sample = Profile(height: 180, weight: 80)
+check(sample.meters(10_000) == 7452 && sample.kcal(10_000) == 417, "pasos: distancia y calorias segun altura y peso")
+let healthURL = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".json")
+let oldHealth = await HealthStore(url: healthURL)
+await oldHealth.merge([Reading(kind: .oxygen, date: Date(timeIntervalSince1970: 1_790_000_000), value: 98), Reading(kind: .heart, date: Date(timeIntervalSince1970: 1_790_000_000), value: 60),
+                 Reading(kind: .oxygen, date: Date(timeIntervalSince1970: 1_790_000_100.37), value: 96)])
+let migrated = await HealthStore(url: healthURL).readings
+check(migrated.map(\.value).sorted() == [60, 96], "historial antiguo: quita el oxigeno automatico, conserva el manual y el pulso")
 let slot = { (min: Int, st: UInt8) -> Data in RingClock.packet(now: rec.startedAt.addingTimeInterval(Double(min * 60))).data.prefix(6) + Data([0, st]) }
 let nights = Night.group(HealthParser.sleep(slot(0, 2) + slot(5, 0) + slot(10, 1) + slot(15, 2) + slot(20, 0) + slot(25, 2), now: rec.startedAt))
 check(nights.count == 1 && nights[0].slots.count == 4 && nights[0].asleep == 900 && nights[0].awake == 300, "sueno: recorta los extremos y suma")
+let noon = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_790_000_000)).addingTimeInterval(12 * 3600)
+func sleeps(_ from: Double, _ n: Int) -> [SleepSlot] { (0..<n).map { SleepSlot(date: noon.addingTimeInterval(from * 3600 + Double($0) * 300), state: .asleep) } }
+let mixed = sleeps(1, 8) + sleeps(11, 96)  // siesta a las 13:00 (40 min) y noche de 23:00 a 7:00
+check(Night.group(mixed).count == 1 && Night.group(mixed)[0].asleep == 8 * 3600 && Night.group(mixed)[0].start == noon.addingTimeInterval(11 * 3600), "sueno: la siesta no se suma a la noche")
+check(Night.naps(mixed).count == 1 && Night.naps(mixed)[0].asleep == 2400 && Night.naps(mixed)[0].day == Calendar.current.startOfDay(for: noon), "sueno: la siesta va aparte, en su dia")
 let ud = UserDefaults(suiteName: "ringcheck-\(UUID())")!
 let trip = Date(timeIntervalSince1970: 1_800_000_000)
 RingClock.noteSet(now: trip.addingTimeInterval(-864000), offset: 28800, defaults: ud)
@@ -202,4 +182,32 @@ let mb = try body(note)
 check(mb["message"] as? String == "prueba" && mb["wait"] as? Int == 2 && mb.count == 2, "formato de MausBot")
 var long = note; long.text = String(repeating: "a", count: 30_000)
 check((try body(long)["message"] as! String).utf16.count <= 20_000, "respeta el limite de MausBot")
+// Notas largas: se bajan como las demas, pero no salen solas
+let longBox = try Outbox(directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
+func noteOf(_ secs: Int) async throws -> Note {
+    var n = try await longBox.add(Recording(startedAt: Date(), frames: Array(repeating: audio[0].data.dropFirst(6).prefix(40), count: secs * 50)))
+    n.text = "x"; n.status = .needsSend; return n
+}
+let five = try await noteOf(300)
+var lq = RingSync(clearsRing: true)
+_ = lq.start(); _ = lq.receive(pkt(RingCommand.fileCount, [3, 0]))
+let firstOfLong = lq.receive(RingPacket(cmd: RingCommand.pullAudio, total: 7500, current: 1, data: audio[0].data))
+check(firstOfLong.isEmpty && lq.progress?.total == 7500, "nota de 30 min: se baja sola, sin parar la cola")
+let bots: [Destination: Date] = [.grok: .distantPast]
+check(five.pending(bots) == [.grok] && !five.awaitsDecision(bots), "5 minutos justos: sale sola")
+var big = try await noteOf(301)
+check(big.pending(bots).isEmpty && big.awaitsDecision(bots) && !big.awaitsDecision([:]), "mas de 5 minutos: espera tu decision")
+big.requested = [.grok]
+check(big.pending(bots) == [.grok] && !big.awaitsDecision(bots), "nota larga: 'enviar' la manda")
+big.markDelivered(.grok)
+check(big.pending(bots).isEmpty && !big.awaitsDecision(bots), "nota larga: se envia una sola vez")
+// Corregir el texto a mano
+var sentNote = note; sentNote.title = "t"; sentNote.titleVersion = 2; sentNote.markDelivered(.grok)
+var onlySaved = sentNote; onlySaved.correct("corregida")
+check(onlySaved.text == "corregida" && onlySaved.titleVersion == nil && onlySaved.pending([.grok: .distantPast]).isEmpty && onlySaved.sendKey == note.sendKey, "corregir sin reenviar no manda nada")
+var resent = sentNote; resent.correct("corregida", resendTo: [.grok])
+check(resent.pending([:]) == [.grok] && resent.isDue(), "corregir y reenviar la deja lista solo para ese bot")
+check(try hook.request(for: resent).value(forHTTPHeaderField: "Idempotency-Key") != hook.request(for: note).value(forHTTPHeaderField: "Idempotency-Key"), "la correccion no parece un duplicado")
+resent.markDelivered(.grok)
+check(resent.pending([.grok: .distantPast]).isEmpty, "la correccion se envia una sola vez")
 print("TODO OK")

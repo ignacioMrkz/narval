@@ -2,13 +2,13 @@ import RingCore
 import SwiftUI
 
 struct SettingsView: View {
-    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject fileprivate var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @AppStorage("seal") private var seal = true
     @AppStorage("sealReady") private var sealReady = true
-    @AppStorage("longNoteMinutes") private var longNoteMinutes = 10.0
-    @State private var grok = BotDraft(.grok)
-    @State private var maus = BotDraft(.mausbot)
+    @State fileprivate var grok = BotDraft(.grok)
+    @State fileprivate var maus = BotDraft(.mausbot)
+    @State private var invalid = false
 
     var body: some View {
         NavigationStack {
@@ -21,14 +21,11 @@ struct SettingsView: View {
                     Toggle("Grok Bot", isOn: $grok.on)
                     Toggle("MausBot", isOn: $maus.on)
                 } header: { Text("Send my notes to") } footer: {
-                    Text(grok.on || maus.on ? "Each new note is sent automatically to the bots you turn on. Only the text is sent: the audio stays on your iPhone." : "Notes stay on this iPhone only.")
+                    Text(grok.on || maus.on ? "Each new note is sent automatically to the bots you turn on. Notes longer than 5 minutes wait for you to send or delete them. Only the text is sent: the audio stays on your iPhone." : "Notes stay on this iPhone only.")
                 }
-                Section {
-                    Stepper("Ask if longer than \(Int(longNoteMinutes)) min", value: $longNoteMinutes, in: 1...30)
-                } header: { Text("Long notes") } footer: {
-                    Text("Shorter notes download on their own. Longer ones (often recorded by accident) pause and let you choose: download, leave it on the ring or delete.") }
                 if grok.on { BotSection(draft: $grok, help: String(localized: "Paste the webhook URL and key from your routine.")) }
                 if maus.on { BotSection(draft: $maus, help: String(localized: "In MausBot: bot settings → Advanced → Access → Bot API. Turn it on and paste the whole command here: Narval extracts the address and the key.\n\nIf your MausBot is on Tailscale, the iPhone must be connected to it too.")) }
+                BodySection(health: model.health)
                 Section {} footer: {
                     VStack(spacing: 4) {
                         Text("Narval · by Nacho Márquez").font(.footnote.weight(.semibold))
@@ -37,21 +34,46 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            .onChange(of: longNoteMinutes) { model.ring.setLongNoteMinutes(longNoteMinutes) }
             .onChange(of: seal) { model.island.appActive() }
             .onChange(of: sealReady) { model.island.appActive() }
             .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        grok.save(); maus.save()
-                        dismiss()
-                        Task { await model.retryFailed() }
-                    }.disabled(!grok.valid || !maus.valid)
+                    Button("Done") { if valid { dismiss() } else { invalid = true } }
+                        .alert("The bot address is not valid", isPresented: $invalid) {
+                            Button("Keep editing", role: .cancel) {}
+                            Button("Discard change", role: .destructive) {
+                                if !grok.valid { grok = BotDraft(.grok) }
+                                if !maus.valid { maus = BotDraft(.mausbot) }
+                                dismiss()
+                            }
+                        } message: { Text("The address must start with https://") }
                 }
             }
+            .interactiveDismissDisabled(!valid)
+            .onDisappear(perform: saveBots)
         }
+    }
+}
+
+private extension SettingsView {
+    var valid: Bool { grok.valid && maus.valid }
+    /// Los bots se guardan al salir, no letra a letra: a medias, una nota se enviaria a una direccion incompleta.
+    func saveBots() {
+        let edited = [grok, maus].filter { $0.valid && $0.changed }
+        guard !edited.isEmpty else { return }
+        edited.forEach { $0.save() }
+        Task { await model.retryFailed() }
+    }
+}
+
+private struct BodySection: View {
+    @ObservedObject var health: HealthStore
+    var body: some View {
+        Section {
+            Stepper("Height: \(health.profile.height) cm", value: $health.profile.height, in: 120...220)
+            Stepper("Weight: \(health.profile.weight) kg", value: $health.profile.weight, in: 30...200)
+        } footer: { Text("Used to work out distance and calories from your steps.") }
     }
 }
 
@@ -63,6 +85,7 @@ struct BotDraft {
     private func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
     var webhook: Webhook? { Webhook(url: clean(url), secret: clean(secret), kind: bot) }
     var valid: Bool { !on || clean(url).isEmpty || webhook != nil }
+    var changed: Bool { on != bot.isOn || clean(url) != Keychain.get(bot.urlKey) ?? "" || clean(secret) != Keychain.get(bot.secretKey) ?? "" }
     func save() { bot.save(on: on, url: clean(url), secret: clean(secret)) }
 }
 
@@ -93,8 +116,8 @@ private struct BotSection: View {
         testing = true; result = nil
         do {
             let reply = try await AppModel.post(Webhook.test(), to: w, wait: 40)
-            if let reply { result = String(localized: "MausBot replied: “\(reply)”\nTap Save.") }
-            else { result = String(localized: "Received by \(draft.bot.name). Check its reply there and tap Save.") }
+            if let reply { result = String(localized: "MausBot replied: “\(reply)”") }
+            else { result = String(localized: "Received by \(draft.bot.name). Check its reply there.") }
         } catch { result = error.localizedDescription }
         testing = false
     }

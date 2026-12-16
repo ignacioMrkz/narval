@@ -4,7 +4,6 @@ import SwiftUI
 struct RingCard: View {
     @EnvironmentObject private var ring: RingClient
     @State private var confirm = false
-    @State private var confirmLong = false
 
     private var label: (String, String, Color) {
         if ring.recordingSince != nil { return (String(localized: "Recording…"), "record.circle.fill", .red) }
@@ -27,32 +26,12 @@ struct RingCard: View {
                 .accessibilityHint(canToggle && hint == nil ? "Disconnects the ring" : "")
                 .sensoryFeedback(.impact, trigger: ring.status == .paused)
             if let start = ring.recordingSince { recording(start) }
-            if let secs = ring.waitingLongNote { longNote(secs) }
-            else if let d = ring.download { downloading(d) }
+            if let d = ring.download { downloading(d) }
         }
         .padding(.vertical, 6)
         .confirmationDialog("Delete this note from the ring?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Delete without saving", role: .destructive) { ring.toggleDiscard() }
         } message: { Text("It has to finish downloading first: the ring can't delete it before that.") }
-        .confirmationDialog("Delete this note from the ring?", isPresented: $confirmLong, titleVisibility: .visible) {
-            Button("Delete without saving", role: .destructive) { ring.discardLongNote() }
-        } message: { Text("It will be downloaded so it can be deleted; a 30-minute note takes about 7 minutes.") }
-    }
-
-    /// Nota larga parada: tú decides qué hacer antes de gastar la descarga.
-    private func longNote(_ secs: Double) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Long note: \(clock(Int(secs)))", systemImage: "exclamationmark.circle.fill")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
-            Text("Download it? Short notes download on their own.").font(.caption).foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                Button("Download") { ring.downloadLongNote() }.buttonStyle(.borderedProminent)
-                Button("Leave it") { ring.laterLongNote() }.buttonStyle(.bordered)
-                Button("Delete", role: .destructive) { confirmLong = true }.buttonStyle(.bordered)
-            }.font(.callout)
-        }
-        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-        .background(.orange.opacity(0.1), in: .rect(cornerRadius: 10))
     }
 
     /// Tocar el estado suelta el anillo o lo vuelve a buscar. Nunca a mitad de una nota.

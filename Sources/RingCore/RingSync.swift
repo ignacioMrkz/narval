@@ -22,8 +22,7 @@ public struct RingSync: Sendable {
         case idle
     }
     public enum Step: Equatable, Sendable { case askCount, clear }
-    public enum LongChoice: Sendable { case download, discard, later }
-    private enum State { case idle, counting, pulling, waiting, saving, clearing }
+    private enum State { case idle, counting, pulling, saving, clearing }
 
     public private(set) var finished: Recording?
     public var isBusy: Bool { state != .idle }
@@ -40,57 +39,13 @@ public struct RingSync: Sendable {
     private var advancing = false
     private var recordingNow = false
     private let clearsRing: Bool
-    private var thresholdPackets: UInt16
 
-    /// `longNoteThreshold`: segundos a partir de los cuales una nota se para y pregunta. 0 = desactivado.
-    public init(clearsRing: Bool, longNoteThreshold: TimeInterval = 0) {
-        self.clearsRing = clearsRing
-        self.thresholdPackets = Self.packets(longNoteThreshold)
-    }
+    public init(clearsRing: Bool) { self.clearsRing = clearsRing }
 
-    private static func packets(_ seconds: TimeInterval) -> UInt16 {
-        seconds > 0 ? UInt16(min(65000.0, seconds / 0.24)) : 0
-    }
-    /// Cambia el umbral en caliente, sin reiniciar nada.
-    public mutating func setLongNoteThreshold(_ seconds: TimeInterval) { thresholdPackets = Self.packets(seconds) }
-
-    // Notas largas: ids (los 4 bytes de marca de tiempo) ya decididos por el usuario.
-    private var waitingID: Data?
-    private var waitingTotal: UInt16 = 0
-    private var forceIDs: Set<Data> = []    // bajar entera pese al limite
-    private var discardIDs: Set<Data> = []  // bajar y borrar sin guardar
-    private var skipIDs: Set<Data> = []     // "mas tarde": no volver a preguntar esta sesion
-    /// Segundos de la nota larga que espera tu decision, o nil.
-    public var waitingSeconds: Double? { state == .waiting ? Double(waitingTotal) * 0.24 : nil }
-    public var isWaiting: Bool { state == .waiting }
-
-    /// Decide que hacer con la nota larga que esta esperando.
-    public mutating func decideLong(_ choice: LongChoice) -> [Action] {
-        guard state == .waiting, let id = waitingID else { return [] }
-        waitingID = nil; waitingTotal = 0; state = .idle; again = false
-        switch choice {
-        case .download: forceIDs.insert(id)
-        case .discard:  forceIDs.insert(id); discardIDs.insert(id)
-        case .later:    skipIDs.insert(id); return [.idle]
-        }
-        return start()
-    }
-
-    /// Primer paquete de una nota: aqui ya se sabe su duracion (p.total paquetes).
     private mutating func onFirstPacket(_ p: RingPacket) -> [Action] {
         advancing = false
-        let id = Data(p.data.prefix(4))
-        let tot = p.total
-        if thresholdPackets > 0, tot > thresholdPackets, !forceIDs.contains(id) {
-            if skipIDs.contains(id) {  // ya la pospusiste: parar sin volver a preguntar
-                state = .idle; parts = [:]; total = 0; again = false
-                return [.send(RingPacket(cmd: RingCommand.stopTransfer)), .idle]
-            }
-            state = .waiting; waitingID = id; waitingTotal = tot; parts = [:]; total = 0
-            return [.send(RingPacket(cmd: RingCommand.stopTransfer))]
-        }
-        state = .pulling; parts = [1: p.data]; total = tot
-        return tot <= 1 ? assemble() : []
+        state = .pulling; parts = [1: p.data]; total = p.total
+        return total <= 1 ? assemble() : []
     }
 
     public mutating func start() -> [Action] {
@@ -149,9 +104,6 @@ public struct RingSync: Sendable {
             total = p.total
             parts[p.current] = p.data
             return p.current >= total ? assemble() : []
-        // Paquetes en vuelo tras parar por una nota larga: se ignoran.
-        case RingCommand.pullAudio where state == .waiting:
-            return []
         default: return []
         }
     }
@@ -172,8 +124,8 @@ public struct RingSync: Sendable {
 
     /// Conexion perdida o transferencia parada: se descarta lo parcial y no se borra nada.
     public mutating func abort(_ reason: String) -> [Action] {
-        guard state == .counting || state == .pulling || state == .waiting || state == .clearing else { return [] }
-        state = .idle; parts = [:]; total = 0; again = false; waitingID = nil; waitingTotal = 0
+        guard state == .counting || state == .pulling || state == .clearing else { return [] }
+        state = .idle; parts = [:]; total = 0; again = false
         return [.failed(reason)]
     }
 
@@ -202,9 +154,7 @@ public struct RingSync: Sendable {
             return stride(from: 0, to: body.count - n + 1, by: n).map { Data(body[$0..<($0 + n)]) }
         }
         let rec = Recording(startedAt: RingClock.date(secs), frames: frames)
-        let noteID = Data(ordered[0].prefix(4))
-        let unwanted = discarding || discardIDs.contains(noteID)
-        forceIDs.remove(noteID); discardIDs.remove(noteID)
+        let unwanted = discarding
         parts = [:]
         if unwanted {
             repeats += 1

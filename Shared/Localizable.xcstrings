@@ -12,6 +12,17 @@
         }
       }
     },
+    "%@ already has the previous text.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El texto anterior ya se envió a %@."
+          }
+        }
+      }
+    },
     "%@ steps": {
       "extractionState": "manual",
       "localizations": {
@@ -160,17 +171,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Todas"
-          }
-        }
-      }
-    },
-    "Ask if longer than %lld min": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Preguntar si pasa de %lld min"
           }
         }
       }
@@ -505,6 +505,17 @@
         }
       }
     },
+    "Discard change": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Descartar el cambio"
+          }
+        }
+      }
+    },
     "Disconnects the ring": {
       "extractionState": "manual",
       "localizations": {
@@ -527,35 +538,35 @@
         }
       }
     },
-    "Download": {
+    "Each new note is sent automatically to the bots you turn on. Notes longer than 5 minutes wait for you to send or delete them. Only the text is sent: the audio stays on your iPhone.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Descargar"
+            "value": "Cada nota nueva se envía sola a los que enciendas. Las de más de 5 minutos esperan a que las envíes o las elimines. Va solo el texto: el audio se queda en el iPhone."
           }
         }
       }
     },
-    "Download it? Short notes download on their own.": {
+    "Edit": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "¿La bajo? Las cortas se bajan solas."
+            "value": "Editar"
           }
         }
       }
     },
-    "Each new note is sent automatically to the bots you turn on. Only the text is sent: the audio stays on your iPhone.": {
+    "Edit note": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cada nota nueva se envía sola a los que enciendas. Va solo el texto: el audio se queda en el iPhone."
+            "value": "Editar nota"
           }
         }
       }
@@ -670,6 +681,28 @@
         }
       }
     },
+    "Height: %lld cm": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altura: %lld cm"
+          }
+        }
+      }
+    },
+    "Hold the ring and speak to send a creative idea.\n\nTap 4 times to record a meeting, and 4 more to stop.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantén pulsado el anillo y habla para enviar una idea creativa.\n\nDa 4 toques para grabar una reunión y otros 4 para parar."
+          }
+        }
+      }
+    },
     "Hours": {
       "extractionState": "manual",
       "localizations": {
@@ -758,17 +791,6 @@
         }
       }
     },
-    "It will be downloaded so it can be deleted; a 30-minute note takes about 7 minutes.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Se descargará para poder borrarla; una nota de 30 min tarda unos 7 minutos."
-          }
-        }
-      }
-    },
     "It's been 2 minutes. Press and hold the ring to stop.": {
       "extractionState": "manual",
       "localizations": {
@@ -787,6 +809,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Llevas 2 minutos. Suelta el anillo para terminar."
+          }
+        }
+      }
+    },
+    "Keep editing": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seguir editando"
           }
         }
       }
@@ -835,17 +868,6 @@
         }
       }
     },
-    "Leave it": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dejarla"
-          }
-        }
-      }
-    },
     "Listening": {
       "extractionState": "manual",
       "localizations": {
@@ -857,24 +879,13 @@
         }
       }
     },
-    "Long note: %@": {
+    "Long note": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nota larga de %@"
-          }
-        }
-      }
-    },
-    "Long notes": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Notas largas"
+            "value": "Nota larga"
           }
         }
       }
@@ -901,13 +912,13 @@
         }
       }
     },
-    "MausBot replied: “%@”\nTap Save.": {
+    "MausBot replied: “%@”": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "MausBot ha contestado: «%@»\nPulsa Guardar."
+            "value": "MausBot ha contestado: «%@»"
           }
         }
       }
@@ -974,6 +985,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Más"
+          }
+        }
+      }
+    },
+    "Nap · %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siesta · %@"
           }
         }
       }
@@ -1275,17 +1297,6 @@
         }
       }
     },
-    "Press and hold the ring, speak and release.\n\nAway from your iPhone, tap 4 times to start and 4 more to stop.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantén pulsado el anillo, habla y suelta.\n\nSi estás lejos del iPhone, da 4 toques para empezar y otros 4 para parar."
-          }
-        }
-      }
-    },
     "Press and hold to stop": {
       "extractionState": "manual",
       "localizations": {
@@ -1319,13 +1330,13 @@
         }
       }
     },
-    "Received by %@. Check its reply there and tap Save.": {
+    "Received by %@. Check its reply there.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recibida por %@. Mira su respuesta allí y pulsa Guardar."
+            "value": "Recibida por %@. Mira su respuesta allí."
           }
         }
       }
@@ -1429,6 +1440,28 @@
         }
       }
     },
+    "Save and send again": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar y volver a enviar"
+          }
+        }
+      }
+    },
+    "Save only": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo guardar"
+          }
+        }
+      }
+    },
     "Saved on this iPhone only": {
       "extractionState": "manual",
       "localizations": {
@@ -1528,6 +1561,17 @@
         }
       }
     },
+    "Send the corrected note again?": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Enviar otra vez la nota corregida?"
+          }
+        }
+      }
+    },
     "Sent": {
       "extractionState": "manual",
       "localizations": {
@@ -1557,17 +1601,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ajustes"
-          }
-        }
-      }
-    },
-    "Shorter notes download on their own. Longer ones (often recorded by accident) pause and let you choose: download, leave it on the ring or delete.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Las notas más cortas se bajan solas. Las más largas (grabadas sin querer) se paran y te dejan elegir: descargar, dejarla en el anillo o borrar."
           }
         }
       }
@@ -1770,6 +1803,17 @@
         }
       }
     },
+    "The bot address is not valid": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dirección del bot no es válida"
+          }
+        }
+      }
+    },
     "The bot is busy (409)": {
       "extractionState": "manual",
       "localizations": {
@@ -1869,13 +1913,13 @@
         }
       }
     },
-    "The ring measures heart rate and oxygen on its own. The more often it does, the more battery it uses.": {
+    "The ring measures heart rate on its own. The more often it does, the more battery it uses.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "El anillo mide pulso y oxígeno solo. Cuanto más a menudo, más batería gasta."
+            "value": "El anillo mide el pulso por su cuenta. Cuanto más a menudo lo hace, más batería gasta."
           }
         }
       }
@@ -2034,6 +2078,17 @@
         }
       }
     },
+    "Used to work out distance and calories from your steps.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sirven para calcular la distancia y las calorías a partir de tus pasos."
+          }
+        }
+      }
+    },
     "Value": {
       "extractionState": "manual",
       "localizations": {
@@ -2085,6 +2140,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "Semana"
+          }
+        }
+      }
+    },
+    "Weight: %lld kg": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Peso: %lld kg"
           }
         }
       }

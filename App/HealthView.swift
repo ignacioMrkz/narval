@@ -2,6 +2,7 @@ import Charts
 import RingCore
 import SwiftUI
 
+private func napText(_ n: Night) -> String { String(localized: "Nap · \(Int(n.asleep) >= 3600 ? hours(n.asleep) : "\(Int(n.asleep / 60)) min")") }
 func hours(_ t: TimeInterval) -> String { "\(Int(t) / 3600) h \(Int(t) % 3600 / 60) min" }
 private func km(_ meters: Int) -> String { "\((Double(meters) / 1000).formatted(.number.precision(.fractionLength(1)))) km" }
 
@@ -38,7 +39,7 @@ struct HealthView: View {
                             }
                             .labelsHidden()
                         }
-                        Text("The ring measures heart rate and oxygen on its own. The more often it does, the more battery it uses.")
+                        Text("The ring measures heart rate on its own. The more often it does, the more battery it uses.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     .card()
@@ -84,10 +85,11 @@ private struct MetricCard: View {
                         Text(metric.unit).font(.subheadline).foregroundStyle(.secondary)
                     }
                     if metric == .steps, let today {
-                        Text(km(today.meters)).font(.title3.weight(.semibold))
-                        Text("\(today.kcal) kcal").font(.caption).foregroundStyle(.secondary)
+                        Text(km(health.profile.meters(today.steps))).font(.title3.weight(.semibold))
+                        Text("\(health.profile.kcal(today.steps)) kcal").font(.caption).foregroundStyle(.secondary)
                     }
                     if let extra { Text(extra).font(.caption).foregroundStyle(.secondary) }
+                    if metric == .sleep, let nap = health.nap(on: Date()) { Text(napText(nap)).font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 20)
                 spark.frame(width: 130, height: 48).accessibilityHidden(true)
@@ -176,7 +178,7 @@ private struct MetricDetail: View {
 
     private var readings: [Reading] { metric.kind.map { health.of($0, since: start) } ?? [] }
     private var points: [Point] {
-        if metric == .steps { return health.days.filter { $0.day >= start }.map { Point(date: $0.day, low: 0, high: $0.steps, mean: Double($0.steps), meters: $0.meters, kcal: $0.kcal) } }
+        if metric == .steps { return health.days.filter { $0.day >= start }.map { Point(date: $0.day, low: 0, high: $0.steps, mean: Double($0.steps), meters: health.profile.meters($0.steps), kcal: health.profile.kcal($0.steps)) } }
         if metric == .sleep { return health.nights.filter { $0.day >= start }.map { Point(date: $0.day, low: 0, high: Int($0.asleep), mean: $0.asleep) } }
         if range == .day { return readings.map { Point(date: $0.date, low: $0.value, high: $0.value, mean: Double($0.value)) } }
         return Dictionary(grouping: readings) { Calendar.current.startOfDay(for: $0.date) }.map { d, r in
@@ -207,6 +209,11 @@ private struct MetricDetail: View {
                 .padding(.vertical, 6)
             }
             if let kind = metric.kind { Section { measureRow(kind) } }
+            if metric == .sleep, let nap = health.nap(on: Date()) {
+                Section {
+                    LabeledContent(napText(nap), value: "\(nap.start.formatted(.dateTime.hour().minute())) – \(nap.end.formatted(.dateTime.hour().minute()))")
+                }
+            }
             Section {
                 NavigationLink { HistoryList(metric: metric) } label: { Label("Daily history", systemImage: "calendar") }
             } footer: {
@@ -342,8 +349,13 @@ private struct HistoryList: View {
 
     private var rows: [(day: Date, value: String, detail: String)] {
         switch metric {
-        case .steps: return health.days.reversed().map { ($0.day, String(localized: "\($0.steps.formatted()) steps"), "\(km($0.meters)) · \($0.kcal) kcal") }
-        case .sleep: return health.nights.reversed().map { ($0.day, hours($0.asleep), "\($0.start.formatted(.dateTime.hour().minute())) – \($0.end.formatted(.dateTime.hour().minute()))") }
+        case .steps: return health.days.reversed().map { ($0.day, String(localized: "\($0.steps.formatted()) steps"), "\(km(health.profile.meters($0.steps))) · \(health.profile.kcal($0.steps)) kcal") }
+        case .sleep:
+            return Set((health.nights + health.naps).map(\.day)).sorted(by: >).map { day in
+                let night = health.nights.first { $0.day == day }
+                let times = night.map { "\($0.start.formatted(.dateTime.hour().minute())) – \($0.end.formatted(.dateTime.hour().minute()))" }
+                return (day, night.map { hours($0.asleep) } ?? "—", [times, health.nap(on: day).map(napText)].compactMap { $0 }.joined(separator: "\n"))
+            }
         default:
             return Dictionary(grouping: metric.kind.map { health.of($0) } ?? []) { Calendar.current.startOfDay(for: $0.date) }
                 .sorted { $0.key > $1.key }.map { day, r in

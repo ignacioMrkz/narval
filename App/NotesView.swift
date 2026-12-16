@@ -39,7 +39,7 @@ struct NotesView: View {
                 else if model.notes.isEmpty {
                     ContentUnavailableView("No notes yet", systemImage: "waveform",
                                            description: Text(ring.holdToTalk
-                                               ? "Press and hold the ring, speak and release.\n\nAway from your iPhone, tap 4 times to start and 4 more to stop."
+                                               ? "Hold the ring and speak to send a creative idea.\n\nTap 4 times to record a meeting, and 4 more to stop."
                                                : "Tap the ring 4 times, speak, then tap 4 more times."))
                         .allowsHitTesting(false)
                 }
@@ -69,7 +69,8 @@ struct NotesView: View {
             ForEach(groups, id: \.day) { group in
                 Section(dayTitle(group.day)) {
                     ForEach(group.notes) { note in
-                        NavigationLink(value: note.id) { NoteRow(note: note, failed: model.failed.contains { $0.id == note.id }, sending: model.sending.contains(note.id)) { Task { await model.resend([note.id]) } } }
+                        NavigationLink(value: note.id) { NoteRow(note: note, failed: model.failed.contains { $0.id == note.id }, sending: model.sending.contains(note.id), resend: { Task { await model.resend([note.id]) } },
+                                                                        long: note.awaitsDecision(model.active) ? .init(send: { Task { await model.sendLong(note) } }, delete: { bin([note.id]) }) : nil) }
                             .swipeActions(edge: .trailing) {
                                 Button("Delete", systemImage: "trash", role: .destructive) { bin([note.id]) }
                             }
@@ -140,6 +141,9 @@ struct NoteRow: View {
     let note: Note
     var failed = false, sending = false
     var resend: () -> Void = {}
+    /// Solo en notas largas que esperan decision.
+    var long: LongActions?
+    struct LongActions { let send, delete: () -> Void }
 
     private var preview: String? {
         if let s = note.summary, !s.isEmpty { return s }
@@ -172,6 +176,15 @@ struct NoteRow: View {
                 else if note.status == .sent { Image(systemName: "paperplane.fill").accessibilityLabel("Sent") }
             }
             .font(.caption).foregroundStyle(.secondary)
+            if let long, !sending {
+                HStack(spacing: 8) {
+                    Label("Long note", systemImage: "hourglass").font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                    Spacer()
+                    Button("Send", action: long.send).buttonStyle(.borderedProminent)
+                    Button("Delete", role: .destructive, action: long.delete).buttonStyle(.bordered)
+                }
+                .font(.subheadline).controlSize(.small).lineLimit(1).padding(.top, 4)
+            }
         }
         .padding(.vertical, 3)
     }

@@ -18,6 +18,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         CODE_SIGN_STYLE: Automatic
         DEVELOPMENT_TEAM: ${TEAM_ID}
+        HEIGHT_CM: ${HEIGHT_CM}
+        WEIGHT_KG: ${WEIGHT_KG}
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: "0.1"
         CURRENT_PROJECT_VERSION: "1"
@@ -30,6 +32,8 @@ targets:
         UIBackgroundModes: [bluetooth-central, fetch]
         BGTaskSchedulerPermittedIdentifiers: [app.anillo.reintento]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        HeightCM: $(HEIGHT_CM)
+        WeightKG: $(WEIGHT_KG)
         NSBluetoothAlwaysUsageDescription: To receive voice notes from your ring.
         NSSpeechRecognitionUsageDescription: To turn your notes into text on your iPhone.
   AnilloIsla:

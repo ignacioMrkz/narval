@@ -24,8 +24,6 @@ public final class RingClient: NSObject, ObservableObject {
     @Published public private(set) var lastError: String?
     @Published public private(set) var recordingSince: Date?
     @Published public private(set) var download: Download?
-    /// Duracion en segundos de una nota larga que espera tu decision, o nil.
-    @Published public private(set) var waitingLongNote: Double?
 
     public struct Download: Equatable {
         public let received, total: Int
@@ -45,12 +43,6 @@ public final class RingClient: NSObject, ObservableObject {
         RingLog.add("descartar la nota en curso: \(sync.discarding)")
         run([])
     }
-
-    /// Decidir que hacer con una nota larga parada a la espera.
-    public func setLongNoteMinutes(_ m: Double) { sync.setLongNoteThreshold(m * 60) }
-    public func downloadLongNote() { RingLog.add("nota larga: descargar"); run(sync.decideLong(.download)) }
-    public func discardLongNote() { RingLog.add("nota larga: borrar sin guardar"); run(sync.decideLong(.discard)) }
-    public func laterLongNote() { RingLog.add("nota larga: dejar en el anillo"); run(sync.decideLong(.later)) }
 
     // Salud
     public var health: HealthStore?
@@ -78,8 +70,8 @@ public final class RingClient: NSObject, ObservableObject {
     private var retries = 0
     private var generation = 0  // invalida acciones retrasadas de una conexion anterior
 
-    public init(clearsRing: Bool, demo: Bool = false, longNoteMinutes: Double = 0) {
-        sync = RingSync(clearsRing: clearsRing, longNoteThreshold: longNoteMinutes * 60)
+    public init(clearsRing: Bool, demo: Bool = false) {
+        sync = RingSync(clearsRing: clearsRing)
         super.init()
         if demo { status = .ready; battery = 64; return }  // sin Bluetooth
         var options: [String: Any] = [:]
@@ -263,7 +255,6 @@ public final class RingClient: NSObject, ObservableObject {
             download = Download(received: p.received, total: p.total, startedAt: start ?? Date(), discarding: sync.discarding)
             if p.received % 500 == 0 { RingLog.add("bajando \(p.received)/\(p.total)") }
         } else if download != nil { download = nil }
-        waitingLongNote = sync.waitingSeconds
         if sync.isBusy { status = .syncing; startHeartbeat() }
         else if live == nil {
             heartbeat?.invalidate(); heartbeat = nil
@@ -284,7 +275,6 @@ public final class RingClient: NSObject, ObservableObject {
                     if Date().timeIntervalSince(self.liveProgress) > 4 { self.finishLive(); self.run([]) }
                     return
                 }
-                if self.sync.isWaiting { self.progress = Date(); return }  // esperando tu decision: no abortar
                 if Date().timeIntervalSince(self.progress) > 10 {
                     self.run(self.sync.abort(String(localized: "The ring stopped responding; the note is still stored on it")))
                 }
@@ -375,7 +365,7 @@ public final class RingClient: NSObject, ObservableObject {
         case 0x2B, 0x2C, 0x2D where historyStep != nil: historyStepDone()
         case 0x0B, 0x18:
             let kind: HealthKind = p.cmd == 0x0B ? .heart : .oxygen
-            guard let v = p.data.last.map(Int.init), kind.valid.contains(v) else { return }
+            guard let v = p.data.last.map(Int.init), kind.valid.contains(v), kind == .heart || measuring == .oxygen else { return }
             health?.merge([Reading(kind: kind, date: Date(), value: v)])
             if measuring == kind { stopMeasuring() }
         default: break

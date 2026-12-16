@@ -20,6 +20,16 @@ public struct DaySteps: Codable, Hashable, Identifiable, Sendable {
     public init(day: Date, steps: Int, kcal: Int, meters: Int) { self.day = day; self.steps = steps; self.kcal = kcal; self.meters = meters }
 }
 
+/// El anillo usa 0,775 m por paso y 50 kg para todo el mundo: la distancia y las calorias se calculan aqui con tus datos.
+public struct Profile: Codable, Equatable, Sendable {
+    public var height, weight: Int  // cm, kg
+    public init(height: Int, weight: Int) { self.height = height; self.weight = weight }
+    /// Zancada al andar: 41,4 % de la altura.
+    public func meters(_ steps: Int) -> Int { Int((Double(steps * height) * 0.00414).rounded()) }
+    /// Andar gasta unas 0,7 kcal por kilo y kilometro, lo mismo que usa el anillo.
+    public func kcal(_ steps: Int) -> Int { Int((Double(meters(steps) * weight) * 0.0007).rounded()) }
+}
+
 /// Tramo de 5 minutos. El anillo solo mide movimiento: no distingue sueno profundo o REM.
 public struct SleepSlot: Codable, Hashable, Identifiable, Sendable {
     public enum State: Int, Codable, Sendable { case asleep, restless, awake }
@@ -40,7 +50,13 @@ public struct Night: Identifiable, Equatable, Sendable {
     public var awake: TimeInterval { Double(slots.filter { $0.state == .awake }.count) * 300 }
 
     /// De mediodia a mediodia, sin el rato despierto de antes y despues.
-    public static func group(_ slots: [SleepSlot]) -> [Night] {
+    public static func group(_ slots: [SleepSlot]) -> [Night] { trim(slots.filter { !isNap($0) }) }
+    /// El anillo registra la siesta de 12 a 15 h: va aparte, con el dia en que la duermes.
+    public static func naps(_ slots: [SleepSlot]) -> [Night] {
+        trim(slots.filter(isNap)).map { Night(day: Calendar.current.startOfDay(for: $0.start), slots: $0.slots) }
+    }
+    private static func isNap(_ s: SleepSlot) -> Bool { (12..<18).contains(Calendar.current.component(.hour, from: s.date)) }
+    private static func trim(_ slots: [SleepSlot]) -> [Night] {
         Dictionary(grouping: slots) { Calendar.current.startOfDay(for: $0.date.addingTimeInterval(12 * 3600)) }
             .compactMap { day, s in
                 let s = s.sorted { $0.date < $1.date }
@@ -80,13 +96,14 @@ public enum HealthParser {
     private static func int(_ b: [UInt8], _ at: Int, _ n: Int) -> Int { (0..<n).reduce(0) { $0 | Int(b[at + $1]) << (8 * $1) } }
 
     /// Registros de 14 bytes: [u32 hora][00 00][pulso][oxigeno][...]
+    /// El oxigeno se ignora: al medir solo el pulso, el firmware lo rellena con 97-99, y en automatico cambia por 95 lo que baje de 94.
     public static func records(_ data: Data, now: Date = Date()) -> [Reading] {
         let b = [UInt8](data)
         return stride(from: 0, to: max(0, b.count - 13), by: 14).flatMap { o -> [Reading] in
             let at = RingClock.date(int(b, o, 4))
             guard at > now.addingTimeInterval(-31 * 86400), at < now.addingTimeInterval(3600) else { return [] }
-            return [(HealthKind.heart, Int(b[o + 6])), (.oxygen, Int(b[o + 7]))]
-                .filter { $0.0.valid.contains($0.1) }.map { Reading(kind: $0.0, date: at, value: $0.1) }
+            let v = Int(b[o + 6])
+            return HealthKind.heart.valid.contains(v) ? [Reading(kind: .heart, date: at, value: v)] : []
         }
     }
 
@@ -117,14 +134,20 @@ public final class HealthStore: ObservableObject {
     @Published public private(set) var readings: [Reading] = []  // de antigua a reciente
     @Published public private(set) var days: [DaySteps] = []
     @Published public private(set) var nights: [Night] = []
+    @Published public var profile: Profile { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(profile), forKey: "profile") } }
+    @Published public private(set) var naps: [Night] = []
     private var slots: [SleepSlot] = []
     private struct File: Codable { var readings: [Reading]; var days: [DaySteps]; var sleep: [SleepSlot]? }
     private let url: URL
 
-    public init(url: URL) {
+    public init(url: URL, profile: Profile = Profile(height: 170, weight: 70)) {
         self.url = url
+        self.profile = UserDefaults.standard.data(forKey: "profile").flatMap { try? JSONDecoder().decode(Profile.self, from: $0) } ?? profile
         if let d = try? Data(contentsOf: url), let f = try? JSONDecoder().decode(File.self, from: d) {
-            readings = f.readings; days = f.days; slots = f.sleep ?? []; nights = Night.group(slots)
+            // Versiones anteriores guardaban el oxigeno automatico, que no es fiable. Viene en segundos exactos; el manual, con decimales.
+            readings = f.readings.filter { $0.kind != .oxygen || $0.date.timeIntervalSince1970.truncatingRemainder(dividingBy: 1) != 0 }
+            days = f.days; slots = f.sleep ?? []; nights = Night.group(slots); naps = Night.naps(slots)
+            if readings.count != f.readings.count { save() }
         }
     }
 
@@ -140,7 +163,7 @@ public final class HealthStore: ObservableObject {
         let known = Set(slots.map(\.date))
         let added = new.filter { !known.contains($0.date) }
         guard !added.isEmpty else { return }
-        slots += added; nights = Night.group(slots)
+        slots += added; nights = Night.group(slots); naps = Night.naps(slots)
         save()
     }
 
@@ -151,6 +174,8 @@ public final class HealthStore: ObservableObject {
         } else { days = (days + [d]).sorted { $0.day < $1.day } }
         save()
     }
+
+    public func nap(on day: Date) -> Night? { naps.first { Calendar.current.isDate($0.day, inSameDayAs: day) } }
 
     public func of(_ k: HealthKind, since: Date = .distantPast) -> [Reading] { readings.filter { $0.kind == k && $0.date >= since } }
 
