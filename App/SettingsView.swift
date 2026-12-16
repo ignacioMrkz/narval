@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("seal") private var seal = true
     @AppStorage("sealReady") private var sealReady = true
+    @AppStorage("longNoteMinutes") private var longNoteMinutes = 10.0
     @State private var grok = BotDraft(.grok)
     @State private var maus = BotDraft(.mausbot)
 
@@ -22,6 +23,10 @@ struct SettingsView: View {
                 } header: { Text("Enviar mis notas a") } footer: {
                     Text(grok.on || maus.on ? "Cada nota nueva se envía sola a los que enciendas. Va solo el texto: el audio se queda en el iPhone." : "Las notas se quedan solo en este iPhone.")
                 }
+                Section {
+                    Stepper("Preguntar si pasa de \(Int(longNoteMinutes)) min", value: $longNoteMinutes, in: 1...30)
+                } header: { Text("Notas largas") } footer: {
+                    Text("Las notas más cortas se bajan solas. Las más largas (grabadas sin querer) se paran y te dejan elegir: descargar, dejarla en el anillo o borrar.") }
                 if grok.on { BotSection(draft: $grok, help: "Pega la URL y la clave del webhook de tu rutina.") }
                 if maus.on { BotSection(draft: $maus, help: "En MausBot: ajustes del bot → Avanzado → Acceso → Bot API. Enciéndela y pega aquí el comando entero: Narval saca la dirección y la clave.\n\nSi tu MausBot está en Tailscale, el iPhone también tiene que estar conectado.") }
                 Section {} footer: {
@@ -32,6 +37,7 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
+            .onChange(of: longNoteMinutes) { model.ring.setLongNoteMinutes(longNoteMinutes) }
             .onChange(of: seal) { model.island.appActive() }
             .onChange(of: sealReady) { model.island.appActive() }
             .navigationTitle("Ajustes").navigationBarTitleDisplayMode(.inline)

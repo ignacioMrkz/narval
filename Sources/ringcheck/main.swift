@@ -73,6 +73,40 @@ check(clears(s.receive(pkt(RingCommand.fileCount, [2, 0])), 1), "descartar: borr
 _ = s.receive(pkt(RingCommand.fileCount, [0, 0]))
 s = RingSync(clearsRing: true); s.toggleDiscard(); check(!s.discarding, "sin descarga en curso, descartar no hace nada")
 
+// Notas largas: preguntar antes de bajar (captura = 27,6 s)
+let stop = pkt(RingCommand.stopTransfer, [])
+func longSync() -> RingSync {
+    var s = RingSync(clearsRing: true, longNoteThreshold: 20)  // umbral 20 s
+    _ = s.receive(pkt(RingCommand.audioState, [0x10, 0]))
+    _ = s.receive(pkt(RingCommand.audioState, [0x40, 0]))
+    _ = s.step(.askCount)
+    _ = s.receive(pkt(RingCommand.fileCount, [1, 0]))
+    return s
+}
+s = longSync(); acts = s.receive(audio[0])
+check(s.isWaiting && abs((s.waitingSeconds ?? 0) - 27.6) < 0.5, "nota larga: se para y pregunta su duracion")
+check(acts.contains(.send(stop)), "nota larga: para la transferencia")
+check(!audio.dropFirst().flatMap { s.receive($0) }.contains(.save), "nota larga: no baja hasta decidir")
+acts = s.decideLong(.download)
+check(!s.isWaiting && !acts.isEmpty, "nota larga: 'descargar' reanuda")
+_ = s.step(.askCount); _ = s.receive(pkt(RingCommand.fileCount, [1, 0]))
+check(audio.flatMap { s.receive($0) }.contains(.save), "nota larga aprobada: se baja entera")
+
+s = longSync(); _ = s.receive(audio[0])
+check(s.decideLong(.later) == [.idle] && !s.isBusy, "nota larga: 'mas tarde' no baja")
+_ = s.start(); _ = s.step(.askCount); _ = s.receive(pkt(RingCommand.fileCount, [1, 0]))
+check(s.receive(audio[0]).contains(.send(stop)) && !s.isBusy, "nota larga pospuesta: no vuelve a preguntar")
+
+s = longSync(); _ = s.receive(audio[0]); _ = s.decideLong(.discard)
+_ = s.step(.askCount); _ = s.receive(pkt(RingCommand.fileCount, [1, 0]))
+acts = audio.flatMap { s.receive($0) }
+check(!acts.contains(.save), "nota larga: 'borrar' la baja pero no la guarda")
+
+var sc = RingSync(clearsRing: true, longNoteThreshold: 600)  // 10 min
+_ = sc.receive(pkt(RingCommand.audioState, [0x10, 0])); _ = sc.receive(pkt(RingCommand.audioState, [0x40, 0]))
+_ = sc.step(.askCount); _ = sc.receive(pkt(RingCommand.fileCount, [1, 0]))
+check(sc.receive(audio[0]) == [] && !sc.isWaiting, "nota corta con umbral activo: se baja sola")
+
 // Salud: trama de pasos real del anillo y un registro de historial construido
 let stepPkt = packets.first { $0.cmd == 0x1D }!
 let day = HealthParser.steps(stepPkt.data, now: rec.startedAt)

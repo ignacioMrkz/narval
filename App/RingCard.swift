@@ -4,6 +4,7 @@ import SwiftUI
 struct RingCard: View {
     @EnvironmentObject private var ring: RingClient
     @State private var confirm = false
+    @State private var confirmLong = false
 
     private var label: (String, String, Color) {
         if ring.recordingSince != nil { return ("Grabando…", "record.circle.fill", .red) }
@@ -26,12 +27,32 @@ struct RingCard: View {
                 .accessibilityHint(canToggle && hint == nil ? "Desconecta el anillo" : "")
                 .sensoryFeedback(.impact, trigger: ring.status == .paused)
             if let start = ring.recordingSince { recording(start) }
-            if let d = ring.download { downloading(d) }
+            if let secs = ring.waitingLongNote { longNote(secs) }
+            else if let d = ring.download { downloading(d) }
         }
         .padding(.vertical, 6)
         .confirmationDialog("¿Borrar esta nota del anillo?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Borrar sin guardar", role: .destructive) { ring.toggleDiscard() }
         } message: { Text("Primero tiene que terminar de bajar: el anillo no deja borrarla antes.") }
+        .confirmationDialog("¿Borrar esta nota del anillo?", isPresented: $confirmLong, titleVisibility: .visible) {
+            Button("Borrar sin guardar", role: .destructive) { ring.discardLongNote() }
+        } message: { Text("Se descargará para poder borrarla; puede tardar un par de minutos.") }
+    }
+
+    /// Nota larga parada: tú decides qué hacer antes de gastar la descarga.
+    private func longNote(_ secs: Double) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Nota larga de \(clock(Int(secs)))", systemImage: "exclamationmark.circle.fill")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
+            Text("¿La bajo? Las cortas se bajan solas.").font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Button("Descargar") { ring.downloadLongNote() }.buttonStyle(.borderedProminent)
+                Button("Dejarla") { ring.laterLongNote() }.buttonStyle(.bordered)
+                Button("Borrar", role: .destructive) { confirmLong = true }.buttonStyle(.bordered)
+            }.font(.callout)
+        }
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        .background(.orange.opacity(0.1), in: .rect(cornerRadius: 10))
     }
 
     /// Tocar el estado suelta el anillo o lo vuelve a buscar. Nunca a mitad de una nota.

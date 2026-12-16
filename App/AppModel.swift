@@ -14,7 +14,8 @@ final class AppModel: ObservableObject {
     let health = HealthStore(url: .applicationSupportDirectory.appending(path: Demo.on ? "demo.json" : "salud.json"))
     private var described = Set<UUID>()
     @Published var error: String?
-    let ring = RingClient(clearsRing: true, demo: Demo.on)
+    let ring = RingClient(clearsRing: true, demo: Demo.on,
+                          longNoteMinutes: UserDefaults.standard.object(forKey: "longNoteMinutes") as? Double ?? 10)
     let outbox: Outbox
     let island = SealIsland()
     private var bag = Set<AnyCancellable>()
