@@ -129,7 +129,8 @@ public struct RingSync: Sendable {
             guard !recordingNow else { return [] }
             recordingNow = true
             return [.recording(true)]
-        case RingCommand.audioState where (first ?? 0) & 0x40 != 0:
+        // El 152 termina con 0x40 y el V132 puede volver a 0: basta con que se apague 0x10.
+        case RingCommand.audioState where first != nil:
             guard recordingNow else { return [] }
             recordingNow = false
             return [.recording(false)] + start()
@@ -159,7 +160,7 @@ public struct RingSync: Sendable {
         guard state == .saving else { return [] }
         finished = nil
         if !ok { lastSaved = nil }
-        guard ok else { state = .idle; return [.failed("No se pudo guardar; la nota sigue en el anillo")] }
+        guard ok else { state = .idle; return [.failed(String(localized: "Could not save; the note is still on the ring"))] }
         guard clearsRing else { return finish() }  // sin borrar, el anillo repetiria la misma nota
         state = .clearing; total = 0
         return [.after(0.1, .clear)]
@@ -191,10 +192,10 @@ public struct RingSync: Sendable {
 
     private mutating func assemble() -> [Action] {
         guard total > 0, parts.count == Int(total) else {
-            return abort("Nota incompleta (\(parts.count)/\(total)); sigue en el anillo")
+            return abort(String(localized: "Incomplete note (\(parts.count)/\(Int(total))); it is still on the ring"))
         }
         let ordered = (1...total).compactMap { parts[$0] }
-        guard ordered.count == Int(total) else { return abort("Faltan paquetes; la nota sigue en el anillo") }
+        guard ordered.count == Int(total) else { return abort(String(localized: "Some data is missing; the note is still on the ring")) }
         let secs = [UInt8](ordered[0].prefix(4)).enumerated().reduce(0) { $0 + Int($1.element) << (8 * $1.offset) }
         let frames = ordered.flatMap { part -> [Data] in
             let body = [UInt8](part.dropFirst(6)), n = Recording.frameBytes
@@ -207,13 +208,13 @@ public struct RingSync: Sendable {
         parts = [:]
         if unwanted {
             repeats += 1
-            guard repeats <= 2 else { discardID = nil; repeats = 0; return abort("El anillo no borra la nota descartada") }
+            guard repeats <= 2 else { discardID = nil; repeats = 0; return abort(String(localized: "The ring is not deleting the discarded note")) }
             state = .clearing
             return [.after(0.1, .clear)]
         }
         if clearsRing, let l = lastSaved, l.start == rec.startedAt, l.frames == frames.count {
             repeats += 1  // ya guardada, pero el anillo no la borro: se reintenta sin duplicarla
-            guard repeats <= 2 else { return abort("El anillo no borra una nota ya guardada") }
+            guard repeats <= 2 else { return abort(String(localized: "The ring is not deleting a note that was already saved")) }
             state = .clearing
             return [.after(0.1, .clear)]
         }

@@ -20,8 +20,8 @@ struct SealWidget: Widget {
                 // En la pantalla bloqueada iOS siempre dibuja la tarjeta: que al menos diga algo util.
                 HStack(spacing: 10) {
                     Image("escucha_s_3").resizable().scaledToFit().frame(height: 34)
-                    if let d = c.state.savedAt { Text("Nota guardada").bold(); Spacer(); Text(d, style: .time).foregroundStyle(.secondary) }
-                    else { Text("Narval").bold(); Spacer(); Text("4 toques y habla").foregroundStyle(.secondary) }
+                    if let d = c.state.savedAt { Text("Note saved").bold(); Spacer(); Text(d, style: .time).foregroundStyle(.secondary) }
+                    else { Text("Narval").bold(); Spacer(); Text(c.state.canHold == true ? "Press, hold and speak" : "Tap 4 times and speak").foregroundStyle(.secondary) }
                 }
                 .font(.subheadline).foregroundStyle(.white)
                 .padding(.horizontal, 16).padding(.vertical, 8).activityBackgroundTint(.black)
@@ -53,10 +53,10 @@ private struct Seal: View {
 private struct Words: View {
     let state: SealAttributes.ContentState
     var body: some View {
-        Text(state.recordingSince != nil ? "Te escucho" : "Trayendo tu nota").font(.headline)
+        Text(state.recordingSince != nil ? "Listening" : "Getting your note").font(.headline)
         if state.recordingSince != nil {
             Clock(state: state).font(.title2.bold())
-            Text("Mantén pulsado para parar").font(.caption).foregroundStyle(.secondary)
+            Text(state.live == true ? String(localized: "Release to finish") : String(localized: "Press and hold to stop")).font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -65,7 +65,7 @@ private struct Clock: View {
     let state: SealAttributes.ContentState
     var body: some View {
         if let s = state.recordingSince {
-            Text(timerInterval: s...s.addingTimeInterval(3600), countsDown: false)
+            Text(timerInterval: s...s.addingTimeInterval(7200), countsDown: false)
                 .monospacedDigit().foregroundStyle(.red).multilineTextAlignment(.trailing)
         }
     }

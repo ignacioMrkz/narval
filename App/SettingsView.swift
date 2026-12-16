@@ -14,21 +14,21 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("Foca en la Dynamic Island", isOn: $seal)
-                    if seal { Toggle("Con el iPhone bloqueado", isOn: $sealReady); Button("Probar la foca") { model.island.preview() } }
-                } footer: { Text("Solo aparece mientras hablas al anillo y mientras llega la nota. Para probarla, toca el botón y sal al inicio: dura 20 segundos.\n\nCon el iPhone bloqueado, iOS obliga a dejar una tarjeta pequeña en la pantalla. Si lo apagas, desaparece, pero la foca solo saldrá si empiezas a grabar con Narval abierta.\n\niOS la desactiva a las 8 horas. Abre Narval para volver a activarla.") }
+                    Toggle("Seal in the Dynamic Island", isOn: $seal)
+                    if seal { Toggle("When the iPhone is locked", isOn: $sealReady); Button("Preview the seal") { model.island.preview() } }
+                } footer: { Text("It only appears while you talk to the ring and while the note arrives. To preview it, tap the button and go to the Home Screen: it lasts 20 seconds.\n\nWhen the iPhone is locked, iOS requires a small card to stay on the screen. If you turn this off the card goes away, but the seal will only show if you start recording with Narval open.\n\niOS turns it off after 8 hours. Open Narval to turn it back on.") }
                 Section {
                     Toggle("Grok Bot", isOn: $grok.on)
                     Toggle("MausBot", isOn: $maus.on)
-                } header: { Text("Enviar mis notas a") } footer: {
-                    Text(grok.on || maus.on ? "Cada nota nueva se envía sola a los que enciendas. Va solo el texto: el audio se queda en el iPhone." : "Las notas se quedan solo en este iPhone.")
+                } header: { Text("Send my notes to") } footer: {
+                    Text(grok.on || maus.on ? "Each new note is sent automatically to the bots you turn on. Only the text is sent: the audio stays on your iPhone." : "Notes stay on this iPhone only.")
                 }
                 Section {
-                    Stepper("Preguntar si pasa de \(Int(longNoteMinutes)) min", value: $longNoteMinutes, in: 1...30)
-                } header: { Text("Notas largas") } footer: {
-                    Text("Las notas más cortas se bajan solas. Las más largas (grabadas sin querer) se paran y te dejan elegir: descargar, dejarla en el anillo o borrar.") }
-                if grok.on { BotSection(draft: $grok, help: "Pega la URL y la clave del webhook de tu rutina.") }
-                if maus.on { BotSection(draft: $maus, help: "En MausBot: ajustes del bot → Avanzado → Acceso → Bot API. Enciéndela y pega aquí el comando entero: Narval saca la dirección y la clave.\n\nSi tu MausBot está en Tailscale, el iPhone también tiene que estar conectado.") }
+                    Stepper("Ask if longer than \(Int(longNoteMinutes)) min", value: $longNoteMinutes, in: 1...30)
+                } header: { Text("Long notes") } footer: {
+                    Text("Shorter notes download on their own. Longer ones (often recorded by accident) pause and let you choose: download, leave it on the ring or delete.") }
+                if grok.on { BotSection(draft: $grok, help: String(localized: "Paste the webhook URL and key from your routine.")) }
+                if maus.on { BotSection(draft: $maus, help: String(localized: "In MausBot: bot settings → Advanced → Access → Bot API. Turn it on and paste the whole command here: Narval extracts the address and the key.\n\nIf your MausBot is on Tailscale, the iPhone must be connected to it too.")) }
                 Section {} footer: {
                     VStack(spacing: 4) {
                         Text("Narval · by Nacho Márquez").font(.footnote.weight(.semibold))
@@ -40,11 +40,11 @@ struct SettingsView: View {
             .onChange(of: longNoteMinutes) { model.ring.setLongNoteMinutes(longNoteMinutes) }
             .onChange(of: seal) { model.island.appActive() }
             .onChange(of: sealReady) { model.island.appActive() }
-            .navigationTitle("Ajustes").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Settings").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Guardar") {
+                    Button("Save") {
                         grok.save(); maus.save()
                         dismiss()
                         Task { await model.retryFailed() }
@@ -74,17 +74,17 @@ private struct BotSection: View {
 
     var body: some View {
         Section {
-            TextField(draft.bot == .mausbot ? "Comando o https://…" : "https://…", text: $draft.url)
+            TextField(draft.bot == .mausbot ? "Command or https://…" : "https://…", text: $draft.url)
                 .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 .onChange(of: draft.url) { _, new in
                     if let c = Webhook.parse(command: new) { draft.url = c.url; draft.secret = c.secret }
                 }
-            SecureField("Clave", text: $draft.secret)
-            Button { Task { await test() } } label: { HStack { Text("Enviar prueba"); Spacer(); if testing { ProgressView() } } }
+            SecureField("Key", text: $draft.secret)
+            Button { Task { await test() } } label: { HStack { Text("Send test"); Spacer(); if testing { ProgressView() } } }
                 .disabled(testing || draft.webhook == nil)
             if let result { Text(result).font(.footnote).foregroundStyle(.secondary) }
         } header: { Text(draft.bot.name) } footer: {
-            Text(draft.valid ? help : "La dirección tiene que empezar por https://").foregroundStyle(draft.valid ? Color.secondary : .red)
+            Text(draft.valid ? help : String(localized: "The address must start with https://")).foregroundStyle(draft.valid ? Color.secondary : .red)
         }
     }
 
@@ -93,8 +93,8 @@ private struct BotSection: View {
         testing = true; result = nil
         do {
             let reply = try await AppModel.post(Webhook.test(), to: w, wait: 40)
-            if let reply { result = "MausBot ha contestado: «\(reply)»\nPulsa Guardar." }
-            else { result = "Recibida por \(draft.bot.name). Mira su respuesta allí y pulsa Guardar." }
+            if let reply { result = String(localized: "MausBot replied: “\(reply)”\nTap Save.") }
+            else { result = String(localized: "Received by \(draft.bot.name). Check its reply there and tap Save.") }
         } catch { result = error.localizedDescription }
         testing = false
     }

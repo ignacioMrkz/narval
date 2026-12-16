@@ -37,15 +37,17 @@ struct NotesView: View {
             .overlay {
                 if !query.isEmpty && shown.isEmpty { ContentUnavailableView.search(text: query) }
                 else if model.notes.isEmpty {
-                    ContentUnavailableView("Aún no hay notas", systemImage: "waveform",
-                                           description: Text("Da 4 toques al anillo, habla y da otros 4 toques."))
+                    ContentUnavailableView("No notes yet", systemImage: "waveform",
+                                           description: Text(ring.holdToTalk
+                                               ? "Press and hold the ring, speak and release.\n\nAway from your iPhone, tap 4 times to start and 4 more to stop."
+                                               : "Tap the ring 4 times, speak, then tap 4 more times."))
                         .allowsHitTesting(false)
                 }
             }
-            .navigationTitle(editing ? (selected.isEmpty ? "Seleccionar" : "\(selected.count) seleccionadas") : "Notas")
+            .navigationTitle(editing ? (selected.isEmpty ? "Select" : "\(selected.count) selected") : "Notes")
             .navigationBarTitleDisplayMode(editing ? .inline : .automatic)
             .navigationDestination(for: UUID.self) { id in NoteDetail(id: id) { bin([id]) } }
-            .searchable(text: $query, prompt: "Buscar")
+            .searchable(text: $query, prompt: "Search")
             .refreshable { ring.syncNow(); await model.process() }
             .toolbar { toolbar }
             .toolbar(editing ? .hidden : .automatic, for: .tabBar)
@@ -69,14 +71,14 @@ struct NotesView: View {
                     ForEach(group.notes) { note in
                         NavigationLink(value: note.id) { NoteRow(note: note, failed: model.failed.contains { $0.id == note.id }, sending: model.sending.contains(note.id)) { Task { await model.resend([note.id]) } } }
                             .swipeActions(edge: .trailing) {
-                                Button("Eliminar", systemImage: "trash", role: .destructive) { bin([note.id]) }
+                                Button("Delete", systemImage: "trash", role: .destructive) { bin([note.id]) }
                             }
                             .contextMenu {
                                 if let t = note.text, !t.isEmpty {
-                                    Button("Copiar", systemImage: "doc.on.doc") { UIPasteboard.general.string = t }
+                                    Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = t }
                                     ShareLink(item: t)
                                 }
-                                Button("Eliminar", systemImage: "trash", role: .destructive) { bin([note.id]) }
+                                Button("Delete", systemImage: "trash", role: .destructive) { bin([note.id]) }
                             }
                     }
                 }
@@ -88,21 +90,21 @@ struct NotesView: View {
         if editing {
             ToolbarItem(placement: .topBarLeading) {
                 let all = Set(shown.map(\.id))
-                Button(selected == all ? "Ninguna" : "Todas") { selected = selected == all ? [] : all }
+                Button(selected == all ? "None" : "All") { selected = selected == all ? [] : all }
             }
-            ToolbarItem(placement: .topBarTrailing) { Button("Listo") { stopEditing() }.bold() }
+            ToolbarItem(placement: .topBarTrailing) { Button("Done") { stopEditing() }.bold() }
             ToolbarItem(placement: .bottomBar) {
-                Button("Eliminar", systemImage: "trash", role: .destructive) { let ids = Array(selected); stopEditing(); bin(ids) }
+                Button("Delete", systemImage: "trash", role: .destructive) { let ids = Array(selected); stopEditing(); bin(ids) }
                     .labelStyle(.titleAndIcon).tint(.red).disabled(selected.isEmpty)
             }
         } else {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Seleccionar") { selected = []; withAnimation { editMode = .active } }.disabled(model.notes.isEmpty)
+                Button("Select") { selected = []; withAnimation { editMode = .active } }.disabled(model.notes.isEmpty)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Menu("Más", systemImage: "ellipsis") {
-                    Button("Eliminadas", systemImage: "trash") { sheet = .trash }
-                    Button("Ajustes", systemImage: "gearshape") { sheet = .settings }
+                Menu("More", systemImage: "ellipsis") {
+                    Button("Deleted", systemImage: "trash") { sheet = .trash }
+                    Button("Settings", systemImage: "gearshape") { sheet = .settings }
                 }
             }
         }
@@ -110,9 +112,9 @@ struct NotesView: View {
 
     private var undoBar: some View {
         HStack {
-            Text(undo.count == 1 ? "Nota eliminada" : "\(undo.count) notas eliminadas")
+            Text(undo.count == 1 ? "Note deleted" : "\(undo.count) notes deleted")
             Spacer()
-            Button("Deshacer") { let ids = undo; undo = []; Task { await model.restore(ids) } }.bold()
+            Button("Undo") { let ids = undo; undo = []; Task { await model.restore(ids) } }.bold()
         }
         .font(.subheadline).padding(.horizontal, 18).padding(.vertical, 14)
         .background(.regularMaterial, in: .capsule).padding(.horizontal).padding(.bottom, 8)
@@ -128,8 +130,8 @@ struct NotesView: View {
     }
 
     private func dayTitle(_ d: Date) -> String {
-        if Calendar.current.isDateInToday(d) { return "Hoy" }
-        if Calendar.current.isDateInYesterday(d) { return "Ayer" }
+        if Calendar.current.isDateInToday(d) { return String(localized: "Today") }
+        if Calendar.current.isDateInYesterday(d) { return String(localized: "Yesterday") }
         return d.formatted(.dateTime.weekday(.wide).day().month(.wide)).capitalized(with: .current)
     }
 }
@@ -151,7 +153,7 @@ struct NoteRow: View {
             else if failed {
                 // Como en WhatsApp: exclamacion roja, y al tocarla se envia otra vez.
                 Button(action: resend) { Image(systemName: "exclamationmark.circle.fill").font(.title2).foregroundStyle(.red).frame(width: 44, height: 44).contentShape(.rect) }
-                    .buttonStyle(.borderless).accessibilityLabel("No enviada. Enviar de nuevo")
+                    .buttonStyle(.borderless).accessibilityLabel("Not sent. Send again")
             }
         }
     }
@@ -165,9 +167,9 @@ struct NoteRow: View {
                 Text(note.recordedAt, format: .dateTime.hour().minute())
                 Text("·")
                 Text(Duration.seconds(note.duration.rounded()), format: .time(pattern: .minuteSecond))
-                if note.text == nil && !note.isSilent { Text(note.lastError == nil ? "· Transcribiendo…" : "· Sin transcribir") }
-                if failed { Text("· No enviada").foregroundStyle(.red) }
-                else if note.status == .sent { Image(systemName: "paperplane.fill").accessibilityLabel("Enviada") }
+                if note.text == nil && !note.isSilent { Text(note.lastError == nil ? "· Transcribing…" : "· Not transcribed") }
+                if failed { Text("· Not sent").foregroundStyle(.red) }
+                else if note.status == .sent { Image(systemName: "paperplane.fill").accessibilityLabel("Sent") }
             }
             .font(.caption).foregroundStyle(.secondary)
         }
@@ -186,21 +188,21 @@ struct TrashView: View {
                 Section {
                     ForEach(model.trash) { note in
                         NoteRow(note: note)
-                            .swipeActions(edge: .trailing) { Button("Eliminar", systemImage: "trash", role: .destructive) { Task { await model.erase([note.id]) } } }
-                            .swipeActions(edge: .leading) { Button("Recuperar", systemImage: "arrow.uturn.backward") { Task { await model.restore([note.id]) } }.tint(.blue) }
-                            .contextMenu { Button("Recuperar", systemImage: "arrow.uturn.backward") { Task { await model.restore([note.id]) } } }
+                            .swipeActions(edge: .trailing) { Button("Delete", systemImage: "trash", role: .destructive) { Task { await model.erase([note.id]) } } }
+                            .swipeActions(edge: .leading) { Button("Restore", systemImage: "arrow.uturn.backward") { Task { await model.restore([note.id]) } }.tint(.blue) }
+                            .contextMenu { Button("Restore", systemImage: "arrow.uturn.backward") { Task { await model.restore([note.id]) } } }
                     }
-                } footer: { if !model.trash.isEmpty { Text("Se borran solas a los 30 días. Desliza a la derecha para recuperar una nota.") } }
+                } footer: { if !model.trash.isEmpty { Text("They are erased after 30 days. Swipe right to restore a note.") } }
             }
-            .overlay { if model.trash.isEmpty { ContentUnavailableView("No hay notas eliminadas", systemImage: "trash") } }
-            .navigationTitle("Eliminadas").navigationBarTitleDisplayMode(.inline)
+            .overlay { if model.trash.isEmpty { ContentUnavailableView("No deleted notes", systemImage: "trash") } }
+            .navigationTitle("Deleted").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } }
-                ToolbarItem(placement: .topBarLeading) { Button("Vaciar", role: .destructive) { confirm = true }.disabled(model.trash.isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) { Button("Empty", role: .destructive) { confirm = true }.disabled(model.trash.isEmpty) }
             }
-            .confirmationDialog("¿Vaciar las notas eliminadas?", isPresented: $confirm, titleVisibility: .visible) {
-                Button("Borrar para siempre", role: .destructive) { Task { await model.erase(model.trash.map(\.id)) } }
-            } message: { Text("Esta acción no se puede deshacer.") }
+            .confirmationDialog("Empty deleted notes?", isPresented: $confirm, titleVisibility: .visible) {
+                Button("Delete forever", role: .destructive) { Task { await model.erase(model.trash.map(\.id)) } }
+            } message: { Text("This can't be undone.") }
         }
     }
 }

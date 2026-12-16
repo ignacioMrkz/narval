@@ -10,7 +10,7 @@ struct NoteDetail: View {
 
     var body: some View {
         if let note = model.notes.first(where: { $0.id == id }) { content(note) }
-        else { ContentUnavailableView("Nota eliminada", systemImage: "trash") }
+        else { ContentUnavailableView("Note deleted", systemImage: "trash") }
     }
 
     private func content(_ note: Note) -> some View {
@@ -23,7 +23,7 @@ struct NoteDetail: View {
                 }
                 if let s = note.summary, !s.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("Resumen", systemImage: "sparkles").font(.caption.bold()).foregroundStyle(.secondary)
+                        Label("Summary", systemImage: "sparkles").font(.caption.bold()).foregroundStyle(.secondary)
                         Text(s).font(.body)
                     }
                     .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -34,8 +34,8 @@ struct NoteDetail: View {
                         Text(p).font(.system(.title3, design: .serif)).lineSpacing(7).textSelection(.enabled)
                     }
                 } else {
-                    Text(note.isSilent ? "No se ha detectado voz en esta grabación." : note.lastError ?? "Transcribiendo…").foregroundStyle(.secondary)
-                    if note.lastError != nil || note.isSilent { Button("Volver a transcribir", systemImage: "arrow.clockwise") { Task { await model.retry(note) } } }
+                    Text(note.isSilent ? String(localized: "No speech was detected in this recording.") : note.lastError ?? String(localized: "Transcribing…")).foregroundStyle(.secondary)
+                    if note.lastError != nil || note.isSilent { Button("Transcribe again", systemImage: "arrow.clockwise") { Task { await model.retry(note) } } }
                 }
                 delivery(note)
             }
@@ -47,9 +47,9 @@ struct NoteDetail: View {
         .toolbar {
             if let t = note.text, !t.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { ShareLink(item: t) }
-                ToolbarItem(placement: .topBarTrailing) { Button("Copiar", systemImage: "doc.on.doc") { UIPasteboard.general.string = t } }
+                ToolbarItem(placement: .topBarTrailing) { Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = t } }
             }
-            ToolbarItem(placement: .topBarTrailing) { Button("Eliminar", systemImage: "trash", role: .destructive, action: delete) }
+            ToolbarItem(placement: .topBarTrailing) { Button("Delete", systemImage: "trash", role: .destructive, action: delete) }
         }
         .safeAreaInset(edge: .bottom) { PlayerBar(player: player) }
         .task { do { try player.load(model.outbox.audioURL(id)) } catch { model.error = error.localizedDescription } }
@@ -61,14 +61,14 @@ struct NoteDetail: View {
         if note.text?.isEmpty == false {
             let bots = Destination.allCases.filter { $0.webhook != nil || note.deliveredTo.contains($0) }
             VStack(alignment: .leading, spacing: 12) {
-                if bots.isEmpty { Label("Guardada solo en este iPhone", systemImage: "iphone") }
+                if bots.isEmpty { Label("Saved on this iPhone only", systemImage: "iphone") }
                 ForEach(bots) { d in
-                    if note.deliveredTo.contains(d) { Label("Enviada a \(d.name)", systemImage: "paperplane.fill") }
+                    if note.deliveredTo.contains(d) { Label("Sent to \(d.name)", systemImage: "paperplane.fill") }
                     else {
                         HStack {
-                            Label("Sin enviar a \(d.name)", systemImage: "paperplane")
+                            Label("Not sent to \(d.name)", systemImage: "paperplane")
                             Spacer()
-                            Button(note.lastError == nil ? "Enviar" : "Reintentar") { Task { await model.send(note, to: d) } }
+                            Button(note.lastError == nil ? String(localized: "Send") : String(localized: "Try again")) { Task { await model.send(note, to: d) } }
                         }
                     }
                 }
@@ -129,14 +129,14 @@ private struct PlayerBar: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Button(player.playing ? "Pausar" : "Escuchar", systemImage: player.playing ? "pause.fill" : "play.fill") { player.toggle() }
+            Button(player.playing ? "Pause" : "Play", systemImage: player.playing ? "pause.fill" : "play.fill") { player.toggle() }
                 .labelStyle(.iconOnly).font(.title2).frame(width: 44, height: 44).contentTransition(.symbolEffect(.replace))
             Slider(value: .init(get: { player.time }, set: { player.seek($0) }), in: 0...max(player.duration, 0.1))
-                .accessibilityLabel("Posición")
+                .accessibilityLabel("Position")
             Text(Duration.seconds((player.duration - player.time).rounded()), format: .time(pattern: .minuteSecond))
                 .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            Button(player.rate == 1 ? "1×" : player.rate == 1.5 ? "1,5×" : "2×") { player.rate = player.rate == 1 ? 1.5 : player.rate == 1.5 ? 2 : 1 }
-                .font(.subheadline.bold().monospacedDigit()).frame(minWidth: 44, minHeight: 44).accessibilityLabel("Velocidad")
+            Button(player.rate == 1 ? "1×" : player.rate == 1.5 ? "1.5×" : "2×") { player.rate = player.rate == 1 ? 1.5 : player.rate == 1.5 ? 2 : 1 }
+                .font(.subheadline.bold().monospacedDigit()).frame(minWidth: 44, minHeight: 44).accessibilityLabel("Speed")
         }
         .padding(.horizontal, 14).padding(.vertical, 4)
         .background(.regularMaterial, in: .capsule).padding(.horizontal, 16).padding(.bottom, 4)

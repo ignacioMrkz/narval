@@ -8,7 +8,8 @@ import UserNotifications
 @MainActor
 final class SealIsland {
     typealias State = SealAttributes.ContentState
-    private var wanted = State()
+    private var wanted = State(canHold: canHold)
+    private static var canHold: Bool { UserDefaults.standard.bool(forKey: RingClient.holdKey) }
     private var updating = false
     private var previewing = false
     private var savedAt: Date?
@@ -25,6 +26,7 @@ final class SealIsland {
         Task { for a in old { await a.end(nil, dismissalPolicy: .immediate) } }
     }
 
+    func gestureChanged() { show(wanted) }
     func noteSaved() { savedAt = Date(); show(wanted) }
 
     @discardableResult private func start() -> Bool {
@@ -35,6 +37,8 @@ final class SealIsland {
 
     private static let recordingNote = "grabando"
     private var announced: Date?
+    /// Al mantener pulsado se termina soltando; con 4 toques, manteniendo.
+    private var howToStop: String { wanted.live == true ? String(localized: "Release to finish") : String(localized: "Press and hold to stop") }
 
     /// Al empezar a grabar con el iPhone bloqueado o en otra app: enciende la pantalla, sin sonido para no colarse en la nota.
     private func announcement(_ s: State) -> AlertConfiguration? {
@@ -43,12 +47,12 @@ final class SealIsland {
         guard UIApplication.shared.applicationState != .active else { return nil }
         guard Activity<SealAttributes>.activities.isEmpty else {
             RingLog.add("isla: aviso de grabando")
-            return AlertConfiguration(title: "Grabando", body: "Mantén pulsado para parar", sound: .named("silencio.caf"))
+            return AlertConfiguration(title: "Recording", body: "\(howToStop)", sound: .named("silencio.caf"))
         }
         // Sin tarjeta (iOS la quita a las 8 horas y no deja crearla desde fuera de la app): notificacion normal.
         RingLog.add("isla: sin tarjeta, notificacion de grabando")
         let c = UNMutableNotificationContent()
-        c.title = "🦭 Grabando"; c.body = "Mantén pulsado el anillo para parar."
+        c.title = String(localized: "🦭 Recording"); c.body = howToStop
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.recordingNote, content: c, trigger: nil))
         return nil
     }
@@ -61,6 +65,7 @@ final class SealIsland {
     private func set(_ state: State) {
         wanted = state
         wanted.savedAt = savedAt
+        wanted.canHold = Self.canHold
         guard !updating else { return }
         updating = true
         Task {
@@ -87,7 +92,7 @@ final class SealIsland {
         previewing = true
         let bg = UIApplication.shared.beginBackgroundTask()
         Task {
-            set(State(recordingSince: Date()))
+            set(State(recordingSince: Date(), live: Self.canHold))
             try? await Task.sleep(for: .seconds(11))
             set(State(syncing: true))
             try? await Task.sleep(for: .seconds(9))

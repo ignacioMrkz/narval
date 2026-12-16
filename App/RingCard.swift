@@ -7,16 +7,16 @@ struct RingCard: View {
     @State private var confirmLong = false
 
     private var label: (String, String, Color) {
-        if ring.recordingSince != nil { return ("Grabando…", "record.circle.fill", .red) }
+        if ring.recordingSince != nil { return (String(localized: "Recording…"), "record.circle.fill", .red) }
         return switch ring.status {
-        case .bluetoothOff: ("Bluetooth apagado", "antenna.radiowaves.left.and.right.slash", .secondary)
-        case .unauthorized: ("Sin permiso de Bluetooth", "lock", .red)
-        case .paused: ("Anillo desconectado", "circle.slash", .secondary)
-        case .searching: ("Buscando el anillo…", "magnifyingglass", .secondary)
-        case .connecting: ("Esperando al anillo…", "circle.dotted", .secondary)
-        case .ready: ("Anillo conectado", "circle.circle.fill", .green)
-        case .recording: ("Grabando…", "record.circle.fill", .red)
-        case .syncing: ("Recogiendo notas…", "arrow.down.circle.fill", .blue)
+        case .bluetoothOff: (String(localized: "Bluetooth is off"), "antenna.radiowaves.left.and.right.slash", .secondary)
+        case .unauthorized: (String(localized: "No Bluetooth permission"), "lock", .red)
+        case .paused: (String(localized: "Ring disconnected"), "circle.slash", .secondary)
+        case .searching: (String(localized: "Looking for the ring…"), "magnifyingglass", .secondary)
+        case .connecting: (String(localized: "Waiting for the ring…"), "circle.dotted", .secondary)
+        case .ready: (String(localized: "Ring connected"), "circle.circle.fill", .green)
+        case .recording: (String(localized: "Recording…"), "record.circle.fill", .red)
+        case .syncing: (String(localized: "Collecting notes…"), "arrow.down.circle.fill", .blue)
         }
     }
 
@@ -24,31 +24,31 @@ struct RingCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Button(action: toggle) { header.contentShape(.rect) }
                 .buttonStyle(.plain).allowsHitTesting(canToggle)
-                .accessibilityHint(canToggle && hint == nil ? "Desconecta el anillo" : "")
+                .accessibilityHint(canToggle && hint == nil ? "Disconnects the ring" : "")
                 .sensoryFeedback(.impact, trigger: ring.status == .paused)
             if let start = ring.recordingSince { recording(start) }
             if let secs = ring.waitingLongNote { longNote(secs) }
             else if let d = ring.download { downloading(d) }
         }
         .padding(.vertical, 6)
-        .confirmationDialog("¿Borrar esta nota del anillo?", isPresented: $confirm, titleVisibility: .visible) {
-            Button("Borrar sin guardar", role: .destructive) { ring.toggleDiscard() }
-        } message: { Text("Primero tiene que terminar de bajar: el anillo no deja borrarla antes.") }
-        .confirmationDialog("¿Borrar esta nota del anillo?", isPresented: $confirmLong, titleVisibility: .visible) {
-            Button("Borrar sin guardar", role: .destructive) { ring.discardLongNote() }
-        } message: { Text("Se descargará para poder borrarla; puede tardar un par de minutos.") }
+        .confirmationDialog("Delete this note from the ring?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Delete without saving", role: .destructive) { ring.toggleDiscard() }
+        } message: { Text("It has to finish downloading first: the ring can't delete it before that.") }
+        .confirmationDialog("Delete this note from the ring?", isPresented: $confirmLong, titleVisibility: .visible) {
+            Button("Delete without saving", role: .destructive) { ring.discardLongNote() }
+        } message: { Text("It will be downloaded so it can be deleted; a 30-minute note takes about 7 minutes.") }
     }
 
     /// Nota larga parada: tú decides qué hacer antes de gastar la descarga.
     private func longNote(_ secs: Double) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Nota larga de \(clock(Int(secs)))", systemImage: "exclamationmark.circle.fill")
+            Label("Long note: \(clock(Int(secs)))", systemImage: "exclamationmark.circle.fill")
                 .font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
-            Text("¿La bajo? Las cortas se bajan solas.").font(.caption).foregroundStyle(.secondary)
+            Text("Download it? Short notes download on their own.").font(.caption).foregroundStyle(.secondary)
             HStack(spacing: 8) {
-                Button("Descargar") { ring.downloadLongNote() }.buttonStyle(.borderedProminent)
-                Button("Dejarla") { ring.laterLongNote() }.buttonStyle(.bordered)
-                Button("Borrar", role: .destructive) { confirmLong = true }.buttonStyle(.bordered)
+                Button("Download") { ring.downloadLongNote() }.buttonStyle(.borderedProminent)
+                Button("Leave it") { ring.laterLongNote() }.buttonStyle(.bordered)
+                Button("Delete", role: .destructive) { confirmLong = true }.buttonStyle(.bordered)
             }.font(.callout)
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -67,9 +67,9 @@ struct RingCard: View {
     }
     private var hint: String? {
         switch ring.status {
-        case .paused: "Toca para conectar"
-        case .bluetoothOff: "Toca para activarlo"
-        case .unauthorized: "Toca para dar permiso en Ajustes"
+        case .paused: String(localized: "Tap to connect")
+        case .bluetoothOff: String(localized: "Tap to turn it on")
+        case .unauthorized: String(localized: "Tap to allow it in Settings")
         default: nil
         }
     }
@@ -79,8 +79,8 @@ struct RingCard: View {
             let s = max(0, Int(t.date.timeIntervalSince(start)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(clock(s)).font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit()).foregroundStyle(.red)
-                Text(s < 120 ? "Mantén pulsado para parar" : "Sigue grabando. Mantén pulsado para parar")
-                    .font(.caption).foregroundStyle(s < 120 ? Color.secondary : .orange)
+                Text(ring.liveHold ? String(localized: "Release to finish") : s < 120 ? String(localized: "Press and hold to stop") : String(localized: "Still recording. Press and hold to stop"))
+                    .font(.caption).foregroundStyle(s < 120 || ring.liveHold ? Color.secondary : .orange)
             }
         }
     }
@@ -89,11 +89,11 @@ struct RingCard: View {
         VStack(alignment: .leading, spacing: 4) {
             ProgressView(value: d.fraction)
             HStack {
-                Text("\(Int(d.fraction * 100)) % · nota de \(clock(Int(d.audioSeconds)))")
-                if let left = d.secondsLeft { Text("· faltan \(clock(Int(left)))") }
+                Text("\(Int(d.fraction * 100))% · \(clock(Int(d.audioSeconds))) note")
+                if let left = d.secondsLeft { Text("· \(clock(Int(left))) left") }
                 Spacer()
-                if d.discarding { Button("Se borrará. Deshacer") { ring.toggleDiscard() }.buttonStyle(.borderless) }
-                else { Button("Descartar", role: .destructive) { confirm = true }.buttonStyle(.borderless) }
+                if d.discarding { Button("Will be deleted. Undo") { ring.toggleDiscard() }.buttonStyle(.borderless) }
+                else { Button("Discard", role: .destructive) { confirm = true }.buttonStyle(.borderless) }
             }
             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
@@ -106,15 +106,15 @@ struct RingCard: View {
         if ring.charging, let since = ring.chargingSince {
             TimelineView(.everyMinute) { t in
                 VStack(alignment: .trailing, spacing: 2) {
-                    Label("Cargando", systemImage: "battery.100percent.bolt").foregroundStyle(.green)
+                    Label("Charging", systemImage: "battery.100percent.bolt").foregroundStyle(.green)
                         .symbolEffect(.pulse)
-                    Text("Último nivel: \(b) %").font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    Text("Last level: \(b)%").font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                     if t.date.timeIntervalSince(since) > 60 { Text("\(Int(t.date.timeIntervalSince(since) / 60)) min").font(.caption).foregroundStyle(.secondary) }
                 }
                 .font(.subheadline.monospacedDigit())
             }
         } else {
-            Label("\(b) %", systemImage: "battery.50percent").font(.subheadline.monospacedDigit())
+            Label("\(b)%", systemImage: "battery.50percent").font(.subheadline.monospacedDigit())
                 .foregroundStyle(b < 20 ? .red : .secondary)
         }
     }

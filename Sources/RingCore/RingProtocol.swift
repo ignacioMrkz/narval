@@ -6,6 +6,8 @@ import Foundation
 public enum RingCommand {
     public static let button: UInt16 = 0x28        // [1] pulsado, [2] soltado
     public static let audioState: UInt16 = 0x2F    // [0x10] grabando, [0x40] en reposo
+    public static let info: UInt16 = 0x25
+    public static let liveAudio: UInt16 = 0x32
     public static let pullAudio: UInt16 = 0x34
     public static let clearAudio: UInt16 = 0x36    // BORRA la nota recien bajada
     public static let fileCount: UInt16 = 0x3D

@@ -13,6 +13,14 @@ public final class RingClient: NSObject, ObservableObject {
     @Published public private(set) var chargingSince: Date?
     private var batteryTimer: Timer?
     @Published public private(set) var holding = false
+    @Published public private(set) var firmware: Int?
+    /// El ultimo anillo visto permite mantener pulsado para hablar. Se recuerda para explicar el gesto correcto sin conexion.
+    public static let holdKey = "ringHoldToTalk"
+    @Published public private(set) var holdToTalk = UserDefaults.standard.bool(forKey: holdKey)
+    /// Grabando en directo mientras se mantiene pulsado: termina al soltar.
+    @Published public private(set) var liveHold = false
+    private var live: LiveNote?
+    private var liveProgress = Date()
     @Published public private(set) var lastError: String?
     @Published public private(set) var recordingSince: Date?
     @Published public private(set) var download: Download?
@@ -87,26 +95,47 @@ public final class RingClient: NSObject, ObservableObject {
         send(RingPacket(cmd: RingCommand.tapRemote, data: Data([0])))
     }
 
-    /// Mantener = grabar, soltar = parar. Sin confirmar que el firmware 152 acepte empezar (0x30 [9]).
-    private var askedToRecord: Date?
-    private var startedByHold = false
-
+    /// Mantener = hablar y soltar = terminar (V132-V139). Si ya graba con 4 toques, mantener lo para.
     private func holdChanged(_ down: Bool) {
         guard writer != nil else { return }  // avisos atrasados de antes de conectar
-        if down {
-            if recordingSince != nil { stopRecording(); return }
-            askedToRecord = Date()
-            RingLog.add("empezar al mantener pulsado")
-            send(RingPacket(cmd: 0x30, data: Data([9, 0])))
-        } else if startedByHold { stopRecording() }
+        guard down else { endLive(after: 0.6); return }  // las ultimas tramas pueden llegar tras soltar
+        if live != nil { return }
+        if recordingSince != nil { stopRecording(); return }
+        guard LiveNote.supported(firmware: firmware) else { return }
+        guard !sync.isBusy else { RingLog.add("mantener pulsado: ocupado con una descarga"); return }
+        send(LiveNote.useRingMic)
+        live = LiveNote(); liveProgress = Date()
+        startHeartbeat()  // sin latidos, el anillo corta el audio
     }
 
-    private func recordingChanged(_ on: Bool) {
-        startedByHold = on && askedToRecord.map { Date().timeIntervalSince($0) < 2 } == true
-        askedToRecord = nil
-        if startedByHold {
-            RingLog.add("el anillo graba al mantener pulsado")
-            if !holding { stopRecording() }  // ya se habia soltado
+    private func receiveLive(_ p: RingPacket) {
+        guard live != nil else { return }
+        live?.receive(p); liveProgress = Date()
+        guard !liveHold, live?.frames.isEmpty == false else { return }
+        RingLog.add("en directo: primer audio a los \(Int(Date().timeIntervalSince(live!.startedAt) * 1000)) ms")
+        liveHold = true; status = .recording; recordingSince = live?.startedAt
+    }
+
+    private func endLive(after delay: TimeInterval) {
+        guard let start = live?.startedAt else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.live?.startedAt == start else { return }
+            self.finishLive()
+            self.run([])  // apaga los latidos y repone el estado
+        }
+    }
+
+    /// Guarda lo que haya llegado, tambien si se corta la conexion: esta nota no queda en el anillo.
+    private func finishLive() {
+        guard let note = live else { return }
+        live = nil
+        RingLog.add("en directo: \(note.duration) s, perdidos \(note.lost) paquetes")
+        if liveHold { recordingSince = nil; liveHold = false; status = .ready }
+        guard let rec = note.recording else { return }
+        Task { [weak self] in
+            let ok = await self?.onRecording?(rec) ?? false
+            RingLog.add("nota en directo guardada: \(ok)")
+            if !ok { self?.lastError = String(localized: "The note could not be saved") }
         }
     }
 
@@ -130,7 +159,7 @@ public final class RingClient: NSObject, ObservableObject {
     }
 
     public func disconnect() {
-        guard !sync.isBusy, recordingSince == nil else { return }
+        guard !sync.isBusy, recordingSince == nil, live == nil else { return }
         RingLog.add("desconectado a mano")
         paused = true
         release()
@@ -159,6 +188,7 @@ public final class RingClient: NSObject, ObservableObject {
     }
 
     public func syncNow() {
+        guard live == nil else { return }
         lastError = nil; retries = 0
         if writer != nil { run(sync.start()) } else { connect() }
     }
@@ -178,7 +208,12 @@ public final class RingClient: NSObject, ObservableObject {
         central.scanForPeripherals(withServices: nil)
     }
 
-    private static func isRing(_ name: String?) -> Bool { name?.uppercased().hasPrefix("SR116") == true }
+    private static func isRing(_ name: String?) -> Bool {
+        // Con el firmware V132 y derivados el mismo anillo pasa a llamarse "Joty".
+        // Tambien vale cualquier nombre propio que lleve "Narval".
+        guard let n = name?.uppercased() else { return false }
+        return n.hasPrefix("SR116") || n.hasPrefix("JOTY") || n.contains("NARVAL")
+    }
 
     private func use(_ p: CBPeripheral) {
         central.stopScan()
@@ -215,7 +250,7 @@ public final class RingClient: NSObject, ObservableObject {
                     guard g == self.generation else { return }  // desconectado: no borrar a ciegas
                     self.run(self.sync.saved(ok: ok))
                 }
-            case .recording(let on): status = on ? .recording : .ready; recordingSince = on ? Date() : nil; recordingChanged(on)
+            case .recording(let on): status = on ? .recording : .ready; recordingSince = on ? Date() : nil
             case .button(let down):
                 holding = down
                 holdChanged(down)
@@ -230,7 +265,7 @@ public final class RingClient: NSObject, ObservableObject {
         } else if download != nil { download = nil }
         waitingLongNote = sync.waitingSeconds
         if sync.isBusy { status = .syncing; startHeartbeat() }
-        else {
+        else if live == nil {
             heartbeat?.invalidate(); heartbeat = nil
             if status == .syncing { status = .ready }
         }
@@ -244,9 +279,14 @@ public final class RingClient: NSObject, ObservableObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.send(RingPacket(cmd: RingCommand.heartbeat))
+                if self.live != nil {
+                    // Se perdio el aviso de soltar, o el anillo no llego a mandar audio.
+                    if Date().timeIntervalSince(self.liveProgress) > 4 { self.finishLive(); self.run([]) }
+                    return
+                }
                 if self.sync.isWaiting { self.progress = Date(); return }  // esperando tu decision: no abortar
                 if Date().timeIntervalSince(self.progress) > 10 {
-                    self.run(self.sync.abort("El anillo dejó de responder; la nota sigue guardada en él"))
+                    self.run(self.sync.abort(String(localized: "The ring stopped responding; the note is still stored on it")))
                 }
             }
         }
@@ -258,7 +298,7 @@ public final class RingClient: NSObject, ObservableObject {
         retries += 1
         let g = generation
         DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
-            guard let self, g == self.generation else { return }
+            guard let self, g == self.generation, self.live == nil else { return }
             self.run(self.sync.start())
         }
     }
@@ -267,7 +307,7 @@ public final class RingClient: NSObject, ObservableObject {
 
     /// Pasos de hoy y los 7 dias de pulso y oxigeno que guarda el anillo. Las notas tienen prioridad.
     public func refreshHealth(force: Bool = false) {
-        guard writer != nil, !sync.isBusy, recordingSince == nil, measuring == nil else { return }
+        guard writer != nil, !sync.isBusy, recordingSince == nil, live == nil, measuring == nil else { return }
         send(RingPacket(cmd: 0x1D))
         guard historyStep == nil, force || Date().timeIntervalSince(lastHistory) > 900 else { return }
         lastHistory = Date()
@@ -302,12 +342,12 @@ public final class RingClient: NSObject, ObservableObject {
     }
 
     public func measure(_ kind: HealthKind) {
-        guard writer != nil, !sync.isBusy, recordingSince == nil else { measureError = "El anillo está ocupado o sin conexión"; return }
+        guard writer != nil, !sync.isBusy, recordingSince == nil else { measureError = String(localized: "The ring is busy or disconnected"); return }
         guard measuring == nil else { return }
         measureError = nil; measuring = kind
         send(kind == .heart ? RingPacket(cmd: 0x07) : RingPacket(cmd: 0x17, data: Data([1])))
         measureTimer = Timer.scheduledTimer(withTimeInterval: 80, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.stopMeasuring(error: "No se ha podido medir. Ajusta el anillo y no muevas la mano.") }
+            MainActor.assumeIsolated { self?.stopMeasuring(error: String(localized: "Could not measure. Adjust the ring and keep your hand still.")) }
         }
     }
 
@@ -343,10 +383,11 @@ public final class RingClient: NSObject, ObservableObject {
     }
 
     private func dropped() {
-        if measuring != nil { measureTimer?.invalidate(); measuring = nil; measureError = "Se ha perdido la conexión con el anillo" }
+        finishLive()
+        if measuring != nil { measureTimer?.invalidate(); measuring = nil; measureError = String(localized: "Lost connection to the ring") }
         historyTimer?.invalidate(); historyStep = nil
         generation += 1
-        writer = nil; askedToRecord = nil; startedByHold = false; holding = false; recordingSince = nil; download = nil; charging = false
+        writer = nil; holding = false; firmware = nil; recordingSince = nil; download = nil; charging = false
         batteryTimer?.invalidate(); batteryTimer = nil
         parser = RingParser()
         sync.disconnected()
@@ -411,6 +452,7 @@ extension RingClient: @preconcurrency CBCentralManagerDelegate, @preconcurrency 
         send(RingClock.packet())  // sin la app del fabricante, nadie mas le pone la hora
         sendAutoMeasure()
         sendTapRemote()
+        send(RingPacket(cmd: RingCommand.info))
         send(RingPacket(cmd: RingCommand.battery, data: Data([0, 0])))
         batteryTimer?.invalidate()
         batteryTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
@@ -436,12 +478,20 @@ extension RingClient: @preconcurrency CBCentralManagerDelegate, @preconcurrency 
             }
             if packet.cmd == RingCommand.pullAudio {
                 if packet.current == 1 || packet.current >= packet.total { RingLog.add("<- audio \(packet.current)/\(packet.total)") }
+            } else if packet.cmd == RingCommand.liveAudio {
+                receiveLive(packet)
+                continue
             } else if packet.cmd != RingCommand.heartbeat {
                 RingLog.add("<- \(String(packet.cmd, radix: 16)) \(packet.data.prefix(16).map { String($0, radix: 16) })")
             }
             if packet.cmd == RingCommand.battery, let b = packet.data.first, b <= 100 {
                 battery = Int(b)
                 if packet.data.count > 1 { charging = packet.data[packet.data.startIndex + 1] == 1 }
+            }
+            if packet.cmd == RingCommand.info, packet.data.count >= 2 {
+                firmware = Int(packet.data[0]) | Int(packet.data[1]) << 8
+                let can = LiveNote.supported(firmware: firmware)
+                if can != holdToTalk { UserDefaults.standard.set(can, forKey: Self.holdKey); holdToTalk = can }
             }
             receiveHealth(packet)
             run(sync.receive(packet))

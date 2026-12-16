@@ -7,9 +7,9 @@ private func km(_ meters: Int) -> String { "\((Double(meters) / 1000).formatted(
 
 enum Metric: String, Hashable, CaseIterable {
     case steps, heart, oxygen, sleep
-    var title: String { switch self { case .steps: "Pasos"; case .heart: "Pulso"; case .oxygen: "Oxígeno en sangre"; case .sleep: "Sueño" } }
+    var title: String { switch self { case .steps: String(localized: "Steps"); case .heart: String(localized: "Heart rate"); case .oxygen: String(localized: "Blood oxygen"); case .sleep: String(localized: "Sleep") } }
     var icon: String { switch self { case .steps: "figure.walk"; case .heart: "heart.fill"; case .oxygen: "lungs.fill"; case .sleep: "bed.double.fill" } }
-    var unit: String { switch self { case .steps: "pasos"; case .heart: "lpm"; case .oxygen: "%"; case .sleep: "" } }
+    var unit: String { switch self { case .steps: String(localized: "steps"); case .heart: String(localized: "bpm"); case .oxygen: "%"; case .sleep: "" } }
     var color: Color { Color(rawValue) }
     var kind: HealthKind? { switch self { case .steps, .sleep: nil; case .heart: .heart; case .oxygen: .oxygen } }
 }
@@ -31,14 +31,14 @@ struct HealthView: View {
                     }
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
-                            Text("Medición automática").font(.headline)
+                            Text("Automatic readings").font(.headline)
                             Spacer()
-                            Picker("Medición automática", selection: .init(get: { auto }, set: { ring.setAutoMeasure(minutes: $0) })) {
-                                Text("Original (5 min)").tag(5); Text("Cada 15 min").tag(15); Text("Cada 30 min").tag(30); Text("Apagada").tag(0)
+                            Picker("Automatic readings", selection: .init(get: { auto }, set: { ring.setAutoMeasure(minutes: $0) })) {
+                                Text("Default (5 min)").tag(5); Text("Every 15 min").tag(15); Text("Every 30 min").tag(30); Text("Off").tag(0)
                             }
                             .labelsHidden()
                         }
-                        Text("El anillo mide pulso y oxígeno solo. Cuanto más a menudo, más batería gasta.")
+                        Text("The ring measures heart rate and oxygen on its own. The more often it does, the more battery it uses.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     .card()
@@ -46,7 +46,7 @@ struct HealthView: View {
                 .padding(.horizontal).padding(.bottom)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Salud")
+            .navigationTitle("Health")
             .navigationDestination(for: Metric.self) { MetricDetail(metric: $0) }
             .refreshable { ring.refreshHealth(force: true); try? await Task.sleep(for: .seconds(1)) }
         }
@@ -112,20 +112,20 @@ private struct MetricCard: View {
         return Int((Double(lastDay.map(\.value).reduce(0, +)) / Double(lastDay.count)).rounded()).formatted()
     }
     private var when: String? {
-        if metric == .steps { return "Hoy" }
+        if metric == .steps { return String(localized: "Today") }
         guard let d = metric == .sleep ? night?.day : last?.date else { return nil }
         let today = Calendar.current.isDateInToday(d)
-        if metric == .sleep { return today ? "Anoche" : d.formatted(.dateTime.day().month()) }
-        return today ? "Media de hoy" : "Media del \(d.formatted(.dateTime.day().month()))"
+        if metric == .sleep { return today ? String(localized: "Last night") : d.formatted(.dateTime.day().month()) }
+        return today ? String(localized: "Today's average") : String(localized: "Average for \(d.formatted(.dateTime.day().month()))")
     }
     private var extra: String? {
         switch metric {
         case .steps: nil
-        case .sleep: night.map { "De \($0.start.formatted(.dateTime.hour().minute())) a \($0.end.formatted(.dateTime.hour().minute()))" } ?? "Duerme con el anillo puesto"
+        case .sleep: night.map { String(localized: "From \($0.start.formatted(.dateTime.hour().minute())) to \($0.end.formatted(.dateTime.hour().minute()))") } ?? String(localized: "Wear the ring while you sleep")
         default:
             if let last, let lo = lastDay.map(\.value).min(), let hi = lastDay.map(\.value).max() {
-                "Entre \(lo) y \(hi)\nÚltima: \(last.value) a las \(last.date.formatted(.dateTime.hour().minute()))"
-            } else { "Sin mediciones" }
+                String(localized: "Between \(lo) and \(hi)\nLatest: \(last.value) at \(last.date.formatted(.dateTime.hour().minute()))")
+            } else { String(localized: "No readings") }
         }
     }
 
@@ -133,20 +133,20 @@ private struct MetricCard: View {
         if let kind = metric.kind {
             let r = health.of(kind, since: Date().addingTimeInterval(-86400))
             if r.count > 2 {
-                Chart(r) { LineMark(x: .value("Hora", $0.date), y: .value("Valor", $0.value)).foregroundStyle(metric.color).interpolationMethod(.monotone) }
+                Chart(r) { LineMark(x: .value("Time", $0.date), y: .value("Value", $0.value)).foregroundStyle(metric.color).interpolationMethod(.monotone) }
                     .chartYScale(domain: .automatic(includesZero: false)).chartXAxis(.hidden).chartYAxis(.hidden)
             }
         } else if metric == .sleep {
             if health.nights.count > 1 {
                 Chart(health.nights.suffix(7)) {
-                    BarMark(x: .value("Día", $0.day, unit: .day), y: .value("Horas", $0.asleep / 3600), width: .ratio(0.6))
+                    BarMark(x: .value(String(localized: "Day"), $0.day, unit: .day), y: .value("Hours", $0.asleep / 3600), width: .ratio(0.6))
                         .foregroundStyle(metric.color).cornerRadius(3)
                 }
                 .chartXAxis(.hidden).chartYAxis(.hidden)
             }
         } else if health.days.count > 1 {
             Chart(health.days.suffix(7)) {
-                BarMark(x: .value("Día", $0.day, unit: .day), y: .value("Pasos", $0.steps), width: .ratio(0.6))
+                BarMark(x: .value(String(localized: "Day"), $0.day, unit: .day), y: .value(String(localized: "Steps"), $0.steps), width: .ratio(0.6))
                     .foregroundStyle(metric.color).cornerRadius(3)
             }
             .chartXAxis(.hidden).chartYAxis(.hidden)
@@ -155,7 +155,10 @@ private struct MetricCard: View {
 }
 
 private struct MetricDetail: View {
-    enum Range: String, CaseIterable { case day = "Día", week = "Semana", month = "Mes" }
+    enum Range: CaseIterable {
+        case day, week, month
+        var title: String { switch self { case .day: String(localized: "Day"); case .week: String(localized: "Week"); case .month: String(localized: "Month") } }
+    }
     let metric: Metric
     @EnvironmentObject private var ring: RingClient
     @EnvironmentObject private var health: HealthStore
@@ -191,13 +194,13 @@ private struct MetricDetail: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 16) {
-                    Picker("Periodo", selection: $range) {
-                        ForEach(metric == .steps ? [.week, .month] : Range.allCases, id: \.self) { Text(metric == .sleep && $0 == .day ? "Noche" : $0.rawValue) }
+                    Picker("Period", selection: $range) {
+                        ForEach(metric == .steps ? [.week, .month] : Range.allCases, id: \.self) { Text(metric == .sleep && $0 == .day ? String(localized: "Night") : $0.title) }
                     }
                     .pickerStyle(.segmented)
                     headline
                     if points.isEmpty {
-                        ContentUnavailableView("Sin datos en este periodo", systemImage: metric.icon).frame(height: 220)
+                        ContentUnavailableView("No data for this period", systemImage: metric.icon).frame(height: 220)
                     } else if metric == .sleep && range == .day { nightChart.frame(height: 180) }
                     else { chart.frame(height: 220) }
                 }
@@ -205,9 +208,9 @@ private struct MetricDetail: View {
             }
             if let kind = metric.kind { Section { measureRow(kind) } }
             Section {
-                NavigationLink { HistoryList(metric: metric) } label: { Label("Historial por días", systemImage: "calendar") }
+                NavigationLink { HistoryList(metric: metric) } label: { Label("Daily history", systemImage: "calendar") }
             } footer: {
-                if metric == .sleep { Text("El anillo lo calcula por el movimiento. Es una estimación, sin fases de sueño profundo o REM.") }
+                if metric == .sleep { Text("The ring estimates this from movement. It does not include deep or REM sleep stages.") }
             }
         }
         .navigationTitle(metric.title).navigationBarTitleDisplayMode(.inline)
@@ -229,12 +232,12 @@ private struct MetricDetail: View {
 
     private var caption: String {
         if metric == .sleep && range == .day {
-            guard let n = health.nights.last, n.day >= start else { return "Anoche: sin datos" }
+            guard let n = health.nights.last, n.day >= start else { return String(localized: "Last night: no data") }
             let f = Date.FormatStyle.dateTime.weekday(.abbreviated).day()
             let eve = Calendar.current.date(byAdding: .day, value: -1, to: n.day)!
-            return "Noche del \(eve.formatted(f)) al \(n.day.formatted(f.month()))"
+            return String(localized: "Night of \(eve.formatted(f)) to \(n.day.formatted(f.month()))")
         }
-        guard let s = selected else { return metric == .steps ? "Media diaria" : metric == .sleep ? "Media por noche" : "Media" }
+        guard let s = selected else { return metric == .steps ? String(localized: "Daily average") : metric == .sleep ? String(localized: "Nightly average") : String(localized: "Average") }
         return range == .day ? s.date.formatted(.dateTime.hour().minute()) : s.date.formatted(.dateTime.weekday(.wide).day().month())
     }
     private var mean: Double? {
@@ -251,28 +254,28 @@ private struct MetricDetail: View {
         }
         if metric == .sleep {
             guard range == .day, let n = health.nights.last, n.day >= start else { return " " }
-            return "De \(n.start.formatted(.dateTime.hour().minute())) a \(n.end.formatted(.dateTime.hour().minute())) · despierto \(Int(n.awake / 60)) min"
+            return String(localized: "From \(n.start.formatted(.dateTime.hour().minute())) to \(n.end.formatted(.dateTime.hour().minute())) · awake \(Int(n.awake / 60)) min")
         }
         let p = selected.map { [$0] } ?? points
         guard let lo = p.map(\.low).min(), let hi = p.map(\.high).max(), lo != hi else { return " " }
-        return "Entre \(lo) y \(hi) \(metric.unit)"
+        return String(localized: "Between \(lo) and \(hi) \(metric.unit)")
     }
 
     private var chart: some View {
         Chart {
             ForEach(points) { p in
                 if metric.kind == nil {
-                    BarMark(x: .value("Día", p.date, unit: .day), y: .value(metric.title, metric == .sleep ? p.mean / 3600 : p.mean), width: .ratio(0.6))
+                    BarMark(x: .value(String(localized: "Day"), p.date, unit: .day), y: .value(metric.title, metric == .sleep ? p.mean / 3600 : p.mean), width: .ratio(0.6))
                         .foregroundStyle(metric.color).cornerRadius(4).opacity(dim(p))
                 } else if range == .day {
-                    PointMark(x: .value("Hora", p.date), y: .value(metric.title, p.mean)).foregroundStyle(metric.color).symbolSize(50).opacity(dim(p))
+                    PointMark(x: .value("Time", p.date), y: .value(metric.title, p.mean)).foregroundStyle(metric.color).symbolSize(50).opacity(dim(p))
                 } else {
-                    BarMark(x: .value("Día", p.date, unit: .day), yStart: .value("Mínimo", Double(p.low) - 0.4), yEnd: .value("Máximo", Double(p.high) + 0.4), width: .fixed(range == .week ? 12 : 6))
+                    BarMark(x: .value(String(localized: "Day"), p.date, unit: .day), yStart: .value("Minimum", Double(p.low) - 0.4), yEnd: .value("Maximum", Double(p.high) + 0.4), width: .fixed(range == .week ? 12 : 6))
                         .foregroundStyle(metric.color).cornerRadius(6).opacity(dim(p))
                 }
             }
             if let s = selected {
-                RuleMark(x: .value("Elegido", s.date, unit: range == .day ? .minute : .day)).foregroundStyle(.secondary.opacity(0.4)).lineStyle(.init(lineWidth: 1))
+                RuleMark(x: .value("Selected", s.date, unit: range == .day ? .minute : .day)).foregroundStyle(.secondary.opacity(0.4)).lineStyle(.init(lineWidth: 1))
             }
         }
         .chartXScale(domain: start...end)
@@ -291,14 +294,14 @@ private struct MetricDetail: View {
     @ViewBuilder private var nightChart: some View {
         if let n = health.nights.last {
             Chart(n.slots) { s in
-                BarMark(xStart: .value("Desde", s.date), xEnd: .value("Hasta", s.date.addingTimeInterval(300)), y: .value("Estado", name(s.state)), height: .fixed(26))
+                BarMark(xStart: .value("From", s.date), xEnd: .value("To", s.date.addingTimeInterval(300)), y: .value("State", name(s.state)), height: .fixed(26))
                     .foregroundStyle(s.state == .awake ? Color.secondary : metric.color.opacity(s.state == .restless ? 0.6 : 1))
             }
-            .chartYScale(domain: ["Despierto", "Inquieto", "Dormido"])
+            .chartYScale(domain: [name(.awake), name(.restless), name(.asleep)])
             .chartXAxis { AxisMarks(values: .stride(by: .hour, count: 2)) { AxisGridLine(); AxisValueLabel(format: .dateTime.hour()) } }
         }
     }
-    private func name(_ s: SleepSlot.State) -> String { switch s { case .asleep: "Dormido"; case .restless: "Inquieto"; case .awake: "Despierto" } }
+    private func name(_ s: SleepSlot.State) -> String { switch s { case .asleep: String(localized: "Asleep"); case .restless: String(localized: "Restless"); case .awake: String(localized: "Awake") } }
 
     private func dim(_ p: Point) -> Double { selected == nil || selected?.date == p.date ? 1 : 0.35 }
     private var domain: ClosedRange<Double> {
@@ -316,17 +319,17 @@ private struct MetricDetail: View {
             HStack(spacing: 12) {
                 Image(systemName: metric.icon).foregroundStyle(metric.color).symbolEffect(.pulse)
                 VStack(alignment: .leading) {
-                    Text("Midiendo…").font(.headline)
-                    Text("Puede tardar un minuto. No muevas la mano.").font(.caption).foregroundStyle(.secondary)
+                    Text("Measuring…").font(.headline)
+                    Text("This can take a minute. Keep your hand still.").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Parar") { ring.stopMeasuring() }
+                Button("Stop") { ring.stopMeasuring() }
             }
         } else {
-            Button("Medir ahora", systemImage: metric.icon) { ring.measure(kind) }
+            Button("Measure now", systemImage: metric.icon) { ring.measure(kind) }
                 .disabled(ring.status != .ready || ring.measuring != nil)
-            if ring.status != .ready { Text("Conecta el anillo para medir.").font(.caption).foregroundStyle(.secondary) }
-            else if ring.charging { Text("Está cargando: póntelo para medir.").font(.caption).foregroundStyle(.secondary) }
+            if ring.status != .ready { Text("Connect the ring to measure.").font(.caption).foregroundStyle(.secondary) }
+            else if ring.charging { Text("It is charging: put it on to measure.").font(.caption).foregroundStyle(.secondary) }
             if let e = ring.measureError { Label(e, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.orange) }
         }
     }
@@ -339,13 +342,13 @@ private struct HistoryList: View {
 
     private var rows: [(day: Date, value: String, detail: String)] {
         switch metric {
-        case .steps: return health.days.reversed().map { ($0.day, "\($0.steps.formatted()) pasos", "\(km($0.meters)) · \($0.kcal) kcal") }
+        case .steps: return health.days.reversed().map { ($0.day, String(localized: "\($0.steps.formatted()) steps"), "\(km($0.meters)) · \($0.kcal) kcal") }
         case .sleep: return health.nights.reversed().map { ($0.day, hours($0.asleep), "\($0.start.formatted(.dateTime.hour().minute())) – \($0.end.formatted(.dateTime.hour().minute()))") }
         default:
             return Dictionary(grouping: metric.kind.map { health.of($0) } ?? []) { Calendar.current.startOfDay(for: $0.date) }
                 .sorted { $0.key > $1.key }.map { day, r in
                     let v = r.map(\.value)
-                    return (day, "\(Int((Double(v.reduce(0, +)) / Double(v.count)).rounded())) \(metric.unit)", "\(v.min()!)–\(v.max()!) · \(v.count) mediciones")
+                    return (day, "\(Int((Double(v.reduce(0, +)) / Double(v.count)).rounded())) \(metric.unit)", "\(v.min()!)–\(v.max()!) · " + String(localized: "\(v.count) readings"))
                 }
         }
     }
@@ -361,7 +364,7 @@ private struct HistoryList: View {
                 Text(r.value).font(.headline.monospacedDigit())
             }
         }
-        .overlay { if rows.isEmpty { ContentUnavailableView("Aún no hay datos", systemImage: metric.icon) } }
+        .overlay { if rows.isEmpty { ContentUnavailableView("No data yet", systemImage: metric.icon) } }
         .navigationTitle(metric.title).navigationBarTitleDisplayMode(.inline)
     }
 }

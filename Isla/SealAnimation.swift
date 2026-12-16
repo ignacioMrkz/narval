@@ -20,7 +20,7 @@ struct SealAnimation: View {
             }
         }
         .frame(width: width, height: width / 1.2)
-        .accessibilityLabel("Foca")
+        .accessibilityLabel("Seal")
     }
 
     private func blink(_ phase: Double) -> some View {

@@ -52,7 +52,7 @@ public struct Note: Codable, Identifiable, Equatable, Sendable {
     public var displayTitle: String {
         let day = recordedAt.formatted(.dateTime.day().month(.abbreviated))
         if let title, !title.isEmpty { return "\(day) · \(title)" }
-        return "\(day) · \(isSilent ? "Sin voz" : "Nota de voz")"  // nunca el principio del texto cortado
+        return "\(day) · \(isSilent ? String(localized: "No speech") : String(localized: "Voice note"))"  // nunca el principio del texto cortado
     }
 }
 
@@ -132,7 +132,7 @@ public struct Webhook: Sendable {
     }
 
     public static func test() -> Note {
-        Note(id: UUID(), recordedAt: Date(), duration: 1, text: "Prueba de conexión desde Narval. Si lees esto, funciona.",
+        Note(id: UUID(), recordedAt: Date(), duration: 1, text: String(localized: "Connection test from Narval. If you can read this, it works."),
              status: .needsSend, attempts: 0, lastError: nil)
     }
 
@@ -153,7 +153,7 @@ public struct Webhook: Sendable {
         case .mausbot:
             struct Body: Encodable { let message: String; let wait: Int }
             // MausBot admite 20.000 caracteres por mensaje.
-            let message = text.utf16.count <= 20_000 ? text : String(text.prefix(19_000)) + "\n\n[Nota recortada: está completa en Narval]"
+            let message = text.utf16.count <= 20_000 ? text : String(text.prefix(19_000)) + String(localized: "\n\n[Note shortened: the full text is in Narval]")
             r.httpBody = try e.encode(Body(message: message, wait: wait))
         }
         return r

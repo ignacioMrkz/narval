@@ -25,9 +25,9 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Para recibir las notas de voz de tu anillo.</string>
+	<string>To receive voice notes from your ring.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Para convertir tus notas en texto dentro del iPhone.</string>
+	<string>To turn your notes into text on your iPhone.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>UIBackgroundModes</key>

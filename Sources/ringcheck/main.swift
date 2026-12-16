@@ -73,6 +73,23 @@ check(clears(s.receive(pkt(RingCommand.fileCount, [2, 0])), 1), "descartar: borr
 _ = s.receive(pkt(RingCommand.fileCount, [0, 0]))
 s = RingSync(clearsRing: true); s.toggleDiscard(); check(!s.discarding, "sin descarga en curso, descartar no hace nada")
 
+// Mantener pulsado: el audio real de la captura, reenviado como voz en directo
+func live(_ seq: UInt16, _ d: Data) -> RingPacket { RingPacket(cmd: RingCommand.liveAudio, total: 0, current: seq, data: d) }
+var l = LiveNote()
+for (i, p) in audio.enumerated() { l.receive(live(UInt16(i + 1), p.data)) }
+check(l.recording?.frames == rec.frames && l.lost == 0, "en directo: mismas tramas que la descarga")
+check(try RingAudio.wav(from: l.frames).count > 800_000, "en directo: se decodifica")
+l = LiveNote(); for i in [1, 2, 2, 5] { l.receive(live(UInt16(i), audio[i].data)) }
+check(l.frames.count == 36 && l.lost == 2, "en directo: cuenta los perdidos y no repite")
+l = LiveNote(); l.receive(live(.max, audio[0].data)); l.receive(live(1, audio[1].data))
+check(l.lost == 0 && l.frames.count == 24, "en directo: la numeracion vuelve a 1")
+l = LiveNote(); l.receive(live(1, audio[0].data)); l.receive(live(2, Data([1, 2, 3])))
+check(l.recording == nil, "en directo: un roce no crea nota")
+check(LiveNote.useRingMic.encoded == Data([0xFE, 0xFC, 0x28, 0, 1, 0, 1, 0, 2, 0, 1, 1]), "en directo: respuesta exacta al anillo")
+check(LiveNote.supported(firmware: 134) && !LiveNote.supported(firmware: 152) && !LiveNote.supported(firmware: nil), "en directo: solo con V132-V139")
+s = RingSync(clearsRing: true); _ = s.receive(pkt(RingCommand.audioState, [0x10, 0]))
+check(s.receive(pkt(RingCommand.audioState, [0, 0])).first == .recording(false), "V134: fin de grabacion con estado 0")
+
 // Notas largas: preguntar antes de bajar (captura = 27,6 s)
 let stop = pkt(RingCommand.stopTransfer, [])
 func longSync() -> RingSync {

@@ -26,7 +26,7 @@ final class AppModel: ObservableObject {
     var failed: [Note] { let a = active; return notes.filter { $0.hasFailed(a) } }
 
     init() {
-        let dir = URL.applicationSupportDirectory.appending(path: Demo.on ? "DemoNotas" : "Notas")
+        let dir = URL.applicationSupportDirectory.appending(path: Demo.on ? "DemoNotas" : "Notes")
         outbox = try! Outbox(directory: dir)  // sin disco no hay app posible
         ring.health = health
         ring.onRecording = { [weak self] rec in await self?.store(rec) ?? false }
@@ -34,12 +34,13 @@ final class AppModel: ObservableObject {
             if path.status == .satisfied { Task { @MainActor in await self?.process() } }
         }
         network.start(queue: .main)
-        ring.$recordingSince.combineLatest(ring.$download)
-            .map { since, download in SealAttributes.ContentState(recordingSince: since, syncing: download != nil) }
+        ring.$holdToTalk.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.island.gestureChanged() }.store(in: &bag)
+        ring.$recordingSince.combineLatest(ring.$download, ring.$liveHold)
+            .map { since, download, live in SealAttributes.ContentState(recordingSince: since, syncing: download != nil, live: since != nil && live) }
             .removeDuplicates()
             .sink { [weak self] in self?.island.show($0) }
             .store(in: &bag)
-        ring.$recordingSince.removeDuplicates().sink { LongRecordingAlert.update(since: $0) }.store(in: &bag)
+        ring.$recordingSince.removeDuplicates().sink { [weak self] in LongRecordingAlert.update(since: $0, live: self?.ring.liveHold == true) }.store(in: &bag)
         Task {
             #if DEBUG
             if Demo.on { await Demo.fill(self) }
@@ -64,7 +65,7 @@ final class AppModel: ObservableObject {
     }
 
     private func store(_ rec: Recording) async -> Bool {
-        do { _ = try await outbox.add(rec); island.noteSaved() } catch { self.error = "No se pudo guardar: \(error.localizedDescription)"; return false }
+        do { _ = try await outbox.add(rec); island.noteSaved() } catch { self.error = String(localized: "Could not save: \(error.localizedDescription)"); return false }
         await reload()
         Task { await process() }
         return true
@@ -183,7 +184,7 @@ final class AppModel: ObservableObject {
         await each([n.id]) { if let problem { $0.markFailed(problem); $0.warned = true } else { $0.clearFailure() } }
         if problem == nil { SendFailure.clear(n.id) }
         else if n.warned != true { SendFailure.warn(n, bots: n.pending(active).filter { !sent.contains($0.name) }.map(\.name)) }
-        if !sent.isEmpty { notify(n.text ?? "", to: sent.joined(separator: " y ")) }
+        if !sent.isEmpty { notify(n.text ?? "", to: sent.formatted(.list(type: .and))) }
     }
 
     /// Devuelve la respuesta del bot, si la da en el momento (solo MausBot).
@@ -205,7 +206,7 @@ final class AppModel: ObservableObject {
 
     private func notify(_ text: String, to bots: String) {
         let c = UNMutableNotificationContent()
-        c.title = "Idea enviada a \(bots)"; c.body = text
+        c.title = String(localized: "Idea sent to \(bots)"); c.body = text
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
     }
 }
@@ -216,13 +217,14 @@ enum SendFailure {
     private static func key(_ id: UUID) -> String { "fallo-\(id)" }
 
     static func register() {
-        let action = UNNotificationAction(identifier: retry, title: "Reintentar", options: [])
+        let action = UNNotificationAction(identifier: retry, title: String(localized: "Try again"), options: [])
         UNUserNotificationCenter.current().setNotificationCategories([.init(identifier: category, actions: [action], intentIdentifiers: [])])
     }
     static func warn(_ n: Note, bots: [String]) {
         let c = UNMutableNotificationContent()
-        c.title = "Nota sin enviar a \(bots.joined(separator: " y "))"
-        c.body = "Está guardada en Narval. \(n.text ?? "")"
+        c.title = String(localized: "Note not sent to \(bots.formatted(.list(type: .and)))")
+        let text = n.text ?? ""
+        c.body = String(localized: "It is saved in Narval. \(text)")
         c.sound = .default; c.categoryIdentifier = category
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: key(n.id), content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: false)))
     }
@@ -236,14 +238,14 @@ enum SendFailure {
 /// Se programa al empezar a grabar, asi que salta aunque iOS haya dormido la app.
 enum LongRecordingAlert {
     static let id = "grabacion-larga"
-    static func update(since: Date?) {
+    static func update(since: Date?, live: Bool) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [id])
         center.removeDeliveredNotifications(withIdentifiers: [id])
         guard let since else { return }
         let c = UNMutableNotificationContent()
-        c.title = "🦭 Sigo grabando"
-        c.body = "Llevas 2 minutos. Mantén pulsado el anillo para parar."
+        c.title = String(localized: "🦭 Still recording")
+        c.body = live ? String(localized: "It's been 2 minutes. Release the ring to finish.") : String(localized: "It's been 2 minutes. Press and hold the ring to stop.")
         c.sound = .default  // el sonido es lo que hace vibrar el iPhone
         let wait = max(1, since.addingTimeInterval(120).timeIntervalSinceNow)
         center.add(UNNotificationRequest(identifier: id, content: c, trigger: UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)))
@@ -254,15 +256,15 @@ enum SendError: LocalizedError {
     case http(Int, Destination), notMausBot
     var errorDescription: String? {
         switch self {
-        case .notMausBot: "Esa dirección no es la Bot API de MausBot"
-        case .http(401, _): "El bot no acepta la clave (401)"
-        case .http(403, .mausbot): "La Bot API está apagada en ese bot (403)"
-        case .http(403, _): "El bot no acepta la clave (403)"
-        case .http(404, .mausbot): "No se encuentra el bot. Revisa la dirección (404)"
-        case .http(404, _): "No se encuentra la rutina. Revisa la URL (404)"
-        case .http(409, .mausbot): "El bot está ocupado (409)"
-        case .http(429, _): "Demasiados envíos seguidos (429)"
-        case .http(let c, _): "El bot respondió con un error (\(c))"
+        case .notMausBot: String(localized: "That address is not the MausBot Bot API")
+        case .http(401, _): String(localized: "The bot rejected the key (401)")
+        case .http(403, .mausbot): String(localized: "The Bot API is turned off for that bot (403)")
+        case .http(403, _): String(localized: "The bot rejected the key (403)")
+        case .http(404, .mausbot): String(localized: "Bot not found. Check the address (404)")
+        case .http(404, _): String(localized: "Routine not found. Check the URL (404)")
+        case .http(409, .mausbot): String(localized: "The bot is busy (409)")
+        case .http(429, _): String(localized: "Too many messages in a row (429)")
+        case .http(let c, _): String(localized: "The bot returned an error (\(c))")
         }
     }
 }
@@ -291,9 +293,9 @@ enum Transcriber {
         case permission, unavailable, timeout
         var errorDescription: String? {
             switch self {
-            case .permission: "Falta el permiso de reconocimiento de voz"
-            case .unavailable: "El dictado en español no está disponible sin internet en este iPhone"
-            case .timeout: "La transcripción ha tardado demasiado"
+            case .permission: String(localized: "Speech recognition permission is missing")
+            case .unavailable: String(localized: "Offline Spanish dictation is not available on this iPhone")
+            case .timeout: String(localized: "Transcription took too long")
             }
         }
     }
