@@ -153,17 +153,6 @@
         }
       }
     },
-    "**Hold the ring** and speak to send a creative idea.\n\n**Say “Hey Narval”** first to ask your notes: “Hey Narval, what did I say today?”\n\n**Tap 4 times** to record a meeting, and 4 more to stop.": {
-      "extractionState": "manual",
-      "localizations": {
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "**Mantén el anillo** y habla para enviar una idea creativa.\n\n**Empieza por «Hey Narval»** para preguntar a tus notas: «Hey Narval, ¿qué dije hoy?»\n\n**Toca 4 veces** para grabar una reunión, y otras 4 para parar."
-          }
-        }
-      }
-    },
     "1.5×": {
       "extractionState": "manual",
       "localizations": {
@@ -835,6 +824,17 @@
         }
       }
     },
+    "Hold the ring": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantén el anillo"
+          }
+        }
+      }
+    },
     "Hold the ring and ask: “Hey Narval, what did I say today?”": {
       "extractionState": "manual",
       "localizations": {
@@ -923,13 +923,13 @@
         }
       }
     },
-    "In Spanish or English, and it says it in Chinese.\n\nWhen they answer, hold it close to them.\n\nOr tap 4 times and talk hands-free: your iPhone listens and translates as you go.\n\nNothing is saved.": {
+    "In Spanish or English, and it says it in Chinese.\n\nWhen they answer, hold it close to them.\n\nOr tap 4 times and talk hands-free: your iPhone listens and translates as you go, even locked.\n\nNothing is saved.": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "En español o en inglés, y lo dice en chino.\n\nCuando te contesten, mantenlo cerca de la otra persona.\n\nO toca 4 veces y habla sin manos: tu iPhone escucha y traduce sobre la marcha.\n\nNo se guarda nada."
+            "value": "En español o en inglés, y lo dice en chino.\n\nCuando te contesten, mantenlo cerca de la otra persona.\n\nO toca 4 veces y habla sin manos: tu iPhone escucha y traduce sobre la marcha, también bloqueado.\n\nNo se guarda nada."
           }
         }
       }
@@ -1759,6 +1759,17 @@
         }
       }
     },
+    "Say “Hey Narval”": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empieza por «Hey Narval»"
+          }
+        }
+      }
+    },
     "Seal": {
       "extractionState": "manual",
       "localizations": {
@@ -1924,6 +1935,17 @@
         }
       }
     },
+    "Speaking…": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hablando…"
+          }
+        }
+      }
+    },
     "Speech recognition permission is missing": {
       "extractionState": "manual",
       "localizations": {
@@ -2001,6 +2023,17 @@
         }
       }
     },
+    "Tap 4 times": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toca 4 veces"
+          }
+        }
+      }
+    },
     "Tap 4 times and speak": {
       "extractionState": "manual",
       "localizations": {
@@ -2023,13 +2056,13 @@
         }
       }
     },
-    "Tap the ring 4 times, speak, then tap 4 more times.": {
+    "Tap the ring 4 times": {
       "extractionState": "manual",
       "localizations": {
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Da 4 toques al anillo, habla y da otros 4 toques."
+            "value": "Toca 4 veces el anillo"
           }
         }
       }
@@ -2529,6 +2562,17 @@
         }
       }
     },
+    "and speak to send a creative idea.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "y habla para enviar una idea creativa."
+          }
+        }
+      }
+    },
     "bpm": {
       "extractionState": "manual",
       "localizations": {
@@ -2540,6 +2584,28 @@
         }
       }
     },
+    "first to ask your notes:\n“Hey Narval, what did I say today?”": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "para preguntar a tus notas:\n«Hey Narval, ¿qué dije hoy?»"
+          }
+        }
+      }
+    },
+    "speak, then tap 4 more times.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "habla y toca otras 4."
+          }
+        }
+      }
+    },
     "steps": {
       "extractionState": "manual",
       "localizations": {
@@ -2547,6 +2613,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "pasos"
+          }
+        }
+      }
+    },
+    "to record a meeting, and 4 more to stop.": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "para grabar una reunión, y otras 4 para parar."
           }
         }
       }

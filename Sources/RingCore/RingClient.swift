@@ -131,6 +131,13 @@ public final class RingClient: NSObject, ObservableObject {
         }
     }
 
+    /// El V134 no avisa cuando empieza a grabar con 4 toques: hay que preguntarselo.
+    public func askIfRecording() {
+        guard let ring, let writer, live == nil, !sync.isBusy, status == .ready || status == .recording else { return }
+        ring.writeValue(RingPacket(cmd: RingCommand.audioState).encoded, for: writer, type: .withoutResponse)
+    }
+    private var lastState = Data()
+
     /// Mantener pulsado mientras graba termina la nota. Un toque suelto no sirve: el anillo no avisa de el.
     public func stopRecording() {
         guard let start = recordingSince else { return }
@@ -471,7 +478,8 @@ extension RingClient: @preconcurrency CBCentralManagerDelegate, @preconcurrency 
             } else if packet.cmd == RingCommand.liveAudio {
                 receiveLive(packet)
                 continue
-            } else if packet.cmd != RingCommand.heartbeat {
+            } else if packet.cmd != RingCommand.heartbeat, packet.cmd != RingCommand.audioState || packet.data != lastState {
+                if packet.cmd == RingCommand.audioState { lastState = packet.data }
                 RingLog.add("<- \(String(packet.cmd, radix: 16)) \(packet.data.prefix(16).map { String($0, radix: 16) })")
             }
             if packet.cmd == RingCommand.battery, let b = packet.data.first, b <= 100 {

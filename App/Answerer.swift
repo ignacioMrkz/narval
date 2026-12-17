@@ -77,6 +77,7 @@ final class Voice: NSObject, AVSpeechSynthesizerDelegate {
     private var started: CheckedContinuation<Bool, Never>?
     /// El micro esta abierto: usa su sesion de audio y no la cierra.
     var sharing = false
+    var speaking: Bool { synth.isSpeaking }
     var onFinish: (() -> Void)?
     private var background = UIBackgroundTaskIdentifier.invalid
     private override init() { super.init(); synth.delegate = self }

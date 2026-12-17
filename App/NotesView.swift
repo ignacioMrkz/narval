@@ -40,10 +40,7 @@ struct NotesView: View {
             .overlay {
                 if !query.isEmpty && shown.isEmpty { ContentUnavailableView.search(text: query) }
                 else if model.notes.isEmpty {
-                    ContentUnavailableView("No notes yet", systemImage: "waveform",
-                                           description: Text(ring.holdToTalk
-                                               ? "**Hold the ring** and speak to send a creative idea.\n\n**Say “Hey Narval”** first to ask your notes: “Hey Narval, what did I say today?”\n\n**Tap 4 times** to record a meeting, and 4 more to stop."
-                                               : "Tap the ring 4 times, speak, then tap 4 more times."))
+                    EmptyNotes(hold: ring.holdToTalk)
                         .allowsHitTesting(false)
                 }
             }
@@ -235,5 +232,34 @@ struct TrashView: View {
                 Button("Delete forever", role: .destructive) { Task { await model.erase(model.trash.map(\.id)) } }
             } message: { Text("This can't be undone.") }
         }
+    }
+}
+
+/// Solo se lee: nada de tarjetas ni iconos de color, que parecen botones.
+private struct EmptyNotes: View {
+    let hold: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Image(systemName: "waveform").font(.system(size: 38, weight: .light)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text("No notes yet").font(.title2.weight(.semibold)).padding(.top, 16).padding(.bottom, 32)
+            VStack(spacing: 22) {
+                if hold {
+                    line("Hold the ring", "and speak to send a creative idea.")
+                    line("Say “Hey Narval”", "first to ask your notes:\n“Hey Narval, what did I say today?”")
+                    line("Tap 4 times", "to record a meeting, and 4 more to stop.")
+                } else { line("Tap the ring 4 times", "speak, then tap 4 more times.") }
+            }
+        }
+        .multilineTextAlignment(.center).padding(.horizontal, 32)
+        .padding(.top, 96)  // centrado en el hueco que deja la tarjeta del anillo
+    }
+
+    private func line(_ gesture: LocalizedStringKey, _ result: LocalizedStringKey) -> some View {
+        VStack(spacing: 4) {
+            Text(gesture).font(.subheadline.weight(.semibold))
+            Text(result).font(.subheadline).foregroundStyle(.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }

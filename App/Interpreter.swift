@@ -26,6 +26,8 @@ final class Interpreter: ObservableObject {
     private var scratch: Outbox?
     /// Micro del iPhone: con 4 toques y la pantalla abierta, traduce mientras se habla.
     @Published private(set) var listening = false
+    @Published private(set) var speaking = false
+    private var toSay: [(text: String, tongue: Interpret.Tongue)] = []
     var stopRing: () -> Void = {}
     private var ear: Ear?, finals: [[Float]] = [], draft: [Float]?, pumping = false
     /// Grabaciones del anillo que el iPhone ya ha traducido al momento, y cuando se apago: ninguna es una nota.
@@ -51,8 +53,9 @@ final class Interpreter: ObservableObject {
     func start() { turns = []; problem = nil; since = Date(); touch(); RingLog.add("interprete: encendido"); Task { await check() } }
     func stop() {
         if until != nil { ended = Date() }
-        if listening { endListening(); stopRing() }
-        finals = []; draft = nil
+        if listening { stopRing() }
+        closeMic()
+        finals = []; draft = nil; toSay = []
         until = nil; timer?.cancel(); turns = []; problem = nil; Voice.shared.stop(); RingLog.add("interprete: apagado")
     }
     private func touch() { until = Date().addingTimeInterval(Self.idle); arm() }
@@ -143,38 +146,58 @@ final class Interpreter: ObservableObject {
     func `repeat`(_ t: Turn) {
         Voice.shared.stop()
         ear?.mute(true)
-        Task { if await !Voice.shared.say(t.translated, language: t.tongue.speech) { ear?.mute(false) } }
+        Task { if await !Voice.shared.say(t.translated, language: t.tongue.speech) { ear?.mute(!listening) } }
     }
 
     // MARK: 4 toques: micro del iPhone
 
-    /// `since`: cuando ha empezado a grabar el anillo con 4 toques; nil al parar.
-    func fourTaps(_ start: Date?) async {
-        guard #available(iOS 26, *) else { return }
-        guard let start else { if listening { endListening() }; return }
-        // iOS solo deja abrir el micro con la app en pantalla. Si no, se traduce la grabacion del anillo al parar.
-        guard active, !listening, UIApplication.shared.applicationState == .active, await check(), await Ear.permission(), active, !listening else { return }
+    /// iOS solo deja abrir el micro con la app en pantalla. Por eso se abre al entrar en el modo y se deja sin escuchar:
+    /// asi los 4 toques funcionan tambien con el iPhone bloqueado.
+    func openMic() async {
+        guard active, ear == nil, UIApplication.shared.applicationState == .active, await check(), await Ear.permission(), active, ear == nil else { return }
         let e = Ear()
         do {
+            e.mute(true)
             try e.start { [weak self] event in Task { @MainActor in self?.heard(event) } }
-            ear = e; listening = true; problem = nil
+            ear = e
             Voice.shared.sharing = true
-            Voice.shared.onFinish = { [weak self] in self?.ear?.mute(false) }
-            covered.append(start)
-            RingLog.add("interprete: micro del iPhone abierto")
+            Voice.shared.onFinish = { [weak self] in
+                Task {
+                    try? await Task.sleep(for: .milliseconds(250))  // el eco
+                    if let self, !Voice.shared.speaking { self.ear?.mute(!self.listening) }
+                }
+            }
+            RingLog.add("interprete: micro preparado")
         } catch { e.stop(); RingLog.add("interprete: sin micro: \(error)") }
     }
 
-    private func endListening() {
-        ear?.stop(); ear = nil; listening = false
+    func closeMic() {
+        guard let e = ear else { return }
+        e.stop(); ear = nil; listening = false
         Voice.shared.sharing = false; Voice.shared.onFinish = nil
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
-        RingLog.add("interprete: micro del iPhone cerrado")
+        RingLog.add("interprete: micro cerrado")
+    }
+
+    /// `start`: cuando ha empezado a grabar el anillo con 4 toques; nil al parar.
+    func fourTaps(_ start: Date?) async {
+        guard let start else {
+            if listening { listening = false; ear?.mute(true); RingLog.add("interprete: deja de escuchar") }
+            return
+        }
+        guard active, !listening else { return }
+        await openMic()
+        // Sin micro, se traduce la grabacion del anillo al parar.
+        guard let ear else { RingLog.add("interprete: 4 toques sin micro preparado"); return }
+        listening = true; problem = nil
+        ear.mute(false)
+        covered.append(start)
+        RingLog.add("interprete: escuchando, app \(UIApplication.shared.applicationState == .active ? "abierta" : "en segundo plano")")
     }
 
     private func heard(_ e: Phrases.Event) {
         guard active else { return }
-        switch e { case .draft(let s): draft = s; case .phrase(let s): finals.append(s); draft = nil }
+        switch e { case .draft(let s): if UIApplication.shared.applicationState == .active { draft = s }; case .phrase(let s): finals.append(s); draft = nil }
         guard !pumping else { return }
         pumping = true
         Task {
@@ -184,6 +207,24 @@ final class Interpreter: ObservableObject {
                 else { break }
             }
             pumping = false
+        }
+    }
+
+    /// Lee las frases en voz alta en cuanto hay una pausa. Mientras suena no se escucha, o se traduciria a si mismo.
+    private func speak() {
+        guard !speaking else { return }
+        speaking = true
+        Task {
+            while let first = toSay.first, active {
+                if ear?.talking == true || Voice.shared.speaking { try? await Task.sleep(for: .milliseconds(100)); continue }
+                // Lo acumulado mientras seguias hablando va de una vez.
+                let run = toSay.prefix { $0.tongue == first.tongue }
+                toSay.removeFirst(run.count)
+                ear?.mute(true)
+                if await !Voice.shared.say(run.map(\.text).joined(separator: " "), language: first.tongue.speech) { ear?.mute(!listening) }
+                while Voice.shared.speaking { try? await Task.sleep(for: .milliseconds(100)) }
+            }
+            speaking = false
         }
     }
 
@@ -206,6 +247,7 @@ final class Interpreter: ObservableObject {
             var t = Turn(original: h.text, translated: text, tongue: target, pinyin: Pinyin.of(target == .zh ? text : h.text), draft: isDraft)
             if let open { t.id = open.id; turns[turns.count - 1] = t } else { turns.append(t) }
             if !isDraft { RingLog.add("interprete: al momento, \(h.tongue.rawValue) a \(target.rawValue), \(String(format: "%.1f", Double(samples.count) / Double(Phrases.rate))) s de voz en \(String(format: "%.1f", Date().timeIntervalSince(began))) s") }
+            if !isDraft { toSay.append((text, target)); speak() }
         } catch {
             RingLog.add("interprete: fallo al momento: \(error)")
             if !isDraft { if open != nil { turns.removeLast() }; problem = String(localized: "Could not translate that. Try again.") }
@@ -236,6 +278,7 @@ struct InterpreterView: View {
     @ObservedObject private var it = Interpreter.shared
     @State private var pair: TranslationSession.Configuration?
     @State private var downloading = false
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         NavigationStack {
@@ -250,9 +293,11 @@ struct InterpreterView: View {
             .navigationTitle("Chinese mode").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("End") { it.stop() }.bold() } }
         }
-        .task { if await it.check() { _ = await Ear.permission() } }  // ahora, y no a mitad de una frase
+        .task { await it.check(); await it.openMic() }
+        .onChange(of: it.ready) { Task { await it.openMic() } }
+        .onChange(of: phase) { _, p in if p == .active { Task { await it.openMic() } } }
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { n in
-            if n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue { Task { await it.fourTaps(nil) } }
+            if n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue { Task { @MainActor in it.closeMic() } }
         }
         .translationTask(pair) { session in
             do { try await session.prepareTranslation(); await next() }
@@ -303,7 +348,7 @@ struct InterpreterView: View {
             .overlay {
                 if it.turns.isEmpty {
                     ContentUnavailableView("Hold the ring and speak", systemImage: "character.bubble",
-                                           description: Text("In Spanish or English, and it says it in Chinese.\n\nWhen they answer, hold it close to them.\n\nOr tap 4 times and talk hands-free: your iPhone listens and translates as you go.\n\nNothing is saved."))
+                                           description: Text("In Spanish or English, and it says it in Chinese.\n\nWhen they answer, hold it close to them.\n\nOr tap 4 times and talk hands-free: your iPhone listens and translates as you go, even locked.\n\nNothing is saved."))
                         .allowsHitTesting(false)
                 }
             }
@@ -312,6 +357,7 @@ struct InterpreterView: View {
     }
 
     private var status: String {
+        if it.speaking { return String(localized: "Speaking…") }
         if it.listening { return String(localized: "Your iPhone is listening…") }
         if ring.recordingSince != nil { return String(localized: "Listening…") }
         if it.translating { return String(localized: "Translating…") }

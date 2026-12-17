@@ -44,6 +44,15 @@ final class AppModel: ObservableObject {
             .store(in: &bag)
         ring.$recordingSince.combineLatest(ring.$liveHold).map { since, live in live ? nil : since }.removeDuplicates().dropFirst()
             .receive(on: DispatchQueue.main).sink { since in Task { await Interpreter.shared.fourTaps(since) } }.store(in: &bag)
+        // En modo chino, cada segundo: de eso depende que el micro se abra pronto.
+        Task { [weak self] in
+            var n = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1)); n += 1
+                guard let self else { return }
+                if Interpreter.shared.active || n % 3 == 0 && UIApplication.shared.applicationState == .active { self.ring.askIfRecording() }
+            }
+        }
         Interpreter.shared.stopRing = { [weak self] in self?.ring.stopRecording() }
         // Al volver a hablar, se calla.
         ring.$recordingSince.removeDuplicates().sink { if $0 != nil { Voice.shared.stop(); Interpreter.shared.keepAlive() } }.store(in: &bag)

@@ -7,7 +7,8 @@ public struct Phrases: Sendable {
     private static let frame = 320  // 20 ms
     private var rest: [Float] = [], before: [Float] = [], current: [Float] = []
     private var floor: Float = 0.004
-    private var talking = false, voiced = 0, quiet = 0, loud = 0, drafted = 0
+    public private(set) var talking = false
+    private var voiced = 0, quiet = 0, loud = 0, drafted = 0
     public init() {}
 
     public mutating func feed(_ samples: [Float]) -> [Event] {

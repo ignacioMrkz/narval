@@ -89,6 +89,10 @@ check(LiveNote.useRingMic.encoded == Data([0xFE, 0xFC, 0x28, 0, 1, 0, 1, 0, 2, 0
 check(LiveNote.supported(firmware: 134) && !LiveNote.supported(firmware: 152) && !LiveNote.supported(firmware: nil), "en directo: solo con V132-V139")
 s = RingSync(clearsRing: true); _ = s.receive(pkt(RingCommand.audioState, [0x10, 0]))
 check(s.receive(pkt(RingCommand.audioState, [0, 0])).first == .recording(false), "V134: fin de grabacion con estado 0")
+s = RingSync(clearsRing: true); _ = s.receive(pkt(RingCommand.audioState, [0, 0]))
+check(s.receive(pkt(RingCommand.fileCount, [1, 0])).contains(.send(pkt(RingCommand.stopTransfer, []))), "V134: sin aviso de inicio, va a por la nota al parar")
+s = RingSync(clearsRing: true)
+check(s.receive(pkt(RingCommand.fileCount, [0, 0])).isEmpty, "sin notas no baja nada")
 
 
 // Salud: trama de pasos real del anillo y un registro de historial construido

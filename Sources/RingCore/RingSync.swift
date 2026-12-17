@@ -89,6 +89,9 @@ public struct RingSync: Sendable {
             guard recordingNow else { return [] }
             recordingNow = false
             return [.recording(false)] + start()
+        // Con 4 toques, el V134 no avisa al empezar: al parar manda solo el numero de notas. Hay que ir a por ella.
+        case RingCommand.fileCount where state == .idle && clearsRing && p.data.count >= 2 && count(p) > 0:
+            return start()
         case RingCommand.fileCount where state == .clearing && p.data.count >= 2:
             let left = max(0, count(p) - 1)
             state = .counting; advancing = left > 0

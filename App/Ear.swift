@@ -13,7 +13,7 @@ final class Ear: @unchecked Sendable {
     func start(_ event: @escaping @Sendable (Phrases.Event) -> Void) throws {
         onEvent = event
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker])
+        try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .mixWithOthers])  // la musica sigue mientras no se use
         try session.setActive(true)
         let input = engine.inputNode, from = input.outputFormat(forBus: 0)
         guard from.sampleRate > 0, from.channelCount > 0,
@@ -40,6 +40,9 @@ final class Ear: @unchecked Sendable {
     private func heard(_ s: [Float]) {
         queue.async { [self] in if !muted { phrases.feed(s).forEach { onEvent?($0) } } }
     }
+
+    /// Hay alguien a mitad de una frase.
+    var talking: Bool { queue.sync { phrases.talking } }
 
     /// Mientras Narval habla, no se escucha a si mismo.
     func mute(_ on: Bool) {
