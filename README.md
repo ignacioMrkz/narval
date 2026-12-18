@@ -92,7 +92,7 @@ TEAM_ID=YOUR_APPLE_TEAM xcodegen generate
 open Anillo.xcodeproj
 ```
 
-Replace the `app.anillo.voz116` identifiers in `project.yml` with your own. With a free Apple account, the app expires after 7 days and has to be reinstalled. Close the vendor's app first: both compete for the same recordings.
+Replace the `app.anillo.voz116` identifiers in `project.yml` with your own. With a free Apple account, the app expires after 7 days and has to be reinstalled. With [AltStore](https://altstore.io) you can easily renew it from the iPhone itself, no cable needed (AltServer has to be running on a computer on the same Wi-Fi). Close the vendor's app first: both compete for the same recordings.
 
 ## Connect your AI
 
