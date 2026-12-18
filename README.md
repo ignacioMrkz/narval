@@ -2,6 +2,7 @@
 
 <h1 align="center">Narval</h1>
 <p align="center"><b>Turn your SR116 into an open source AI ring.</b><br>Tap, talk, and your AI agent gets to work.</p>
+<p align="center">📱 <b>iPhone only for now.</b> Android coming soon.</p>
 
 ## Why
 
