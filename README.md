@@ -16,6 +16,10 @@ Narval replaces the vendor's app with an open one. Same ring, no firmware change
 | **iPhone** (iOS 18+) | Open source, build it with Xcode |
 | **Android** | **Coming soon** |
 
+## Custom firmware
+
+Narval works with the ring's stock firmware. Hold-to-talk with the ring's own microphone, and everything that starts with "Hey Narval", need the Custom Narval firmware: **[flash your ring →](https://github.com/ignacioMrkz/flashing-narval)**
+
 ## What it does
 
 - **Captures ideas.** Four taps, talk, four taps. The note downloads itself to your iPhone.
