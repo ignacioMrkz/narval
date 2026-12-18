@@ -35,37 +35,49 @@ ring  ──Bluetooth──▶  iPhone  ──speech to text──▶  webhook  
 
 ## How it was built
 
-### 1. Talking to the ring
+No documentation. No SDK. A factory that said "we make the hardware, you bring the software." This is how a €20 ring got a brain.
 
-The ring has no public documentation. It exposes a Bluetooth service with one channel to write commands and another to receive replies, but nothing tells you what to send or what the answers mean.
+### 1. Sending in a probe
 
-The starting point was what was already publicly known about the protocol. From there, small scripts on a Mac sent one command at a time to a real ring and logged every byte that came back. Each message turned out to follow the same structure:
+The ring speaks Bluetooth, but nothing says what to tell it or what its answers mean. So we sent in a probe: a small read-only script on a Mac that fired one command at a time at a real ring and logged every byte that came back. Command by command, the language appeared. Every message follows the same shape:
 
 ```
 FE FC | command | total packets | current packet | length | data
 ```
 
-### 2. Getting the audio out
+### 2. Pulling the voice out
 
-Recordings arrive split into hundreds of packets. Inside there is no audio file, just raw Opus frames of 40 bytes, 20 ms each. Put back in order and decoded, they become a normal WAV.
+Recordings come out shattered into hundreds of packets. There is no audio file inside, only raw Opus frames: 40 bytes, 20 ms each. Put them back in order, decode them, and a voice comes out.
 
-The first full test was a 27.6-second note: 1,380 frames, all valid.
+First full test: a 27.6-second note, 1,380 frames, not a single one broken.
 
-### 3. Watching how it really behaves
+### 3. Trying to dump the firmware
 
-Some things only show up with the hardware in your hand. Tapping, holding, recording during a download or cutting the connection halfway revealed that:
+Then came the wall. The ring could record, but it wouldn't stream its own microphone. The answer had to be inside the firmware, so we went after it.
 
-- The ring can record and transfer at the same time.
+It was a maze. The factory had no source code. The firmware vendor's update servers had nothing for this model. The chip wouldn't simply hand over its memory. The only way in was a firmware image from a sister model, decrypted and disassembled into tens of thousands of RISC-V instructions, read one function at a time.
+
+Hidden in there: hold-to-talk with the ring's own microphone. The hardware could always do it. The stock firmware just never let it.
+
+### 4. The point of no return
+
+There was no backup of the original firmware, and no way back. The first ring was flashed anyway: 726 blocks over Bluetooth, 136 seconds of silence. It booted. Hold-to-talk worked. That firmware is now Custom Narval.
+
+### 5. Watching how it really behaves
+
+Some things only show up with the hardware in your hand. Tapping, holding, recording during a download, cutting the connection halfway. The ring revealed that:
+
+- It can record and transfer at the same time.
 - It won't delete a note that hasn't been fully downloaded.
-- It stops sending if the app goes quiet for a few seconds.
+- It stops talking if the app goes quiet for a few seconds.
 
-### 4. Making it reliable
+### 6. Those findings became the rules of the app
 
-Those findings became the rules of the app. A note is deleted from the ring only once it's saved on the iPhone. If a packet is missing, the download starts again. The sync logic is separate from Bluetooth, so it can be tested on a Mac by replaying a real capture.
+A note leaves the ring only once it's safe on the iPhone. If a single packet is missing, the download starts again. The sync logic lives apart from Bluetooth, so it can be tested on a Mac by replaying a real capture from the ring.
 
-### 5. Turning it into an app
+### 7. Turning it into an app
 
-With the protocol working, the rest is a native Swift app: CoreBluetooth in the background, Apple's on-device speech recognition, and a webhook to connect any AI agent. No third-party libraries.
+With the ring finally talking, the rest is a native Swift app: CoreBluetooth in the background, Apple's on-device speech recognition, and a webhook to connect any AI agent. No third-party libraries.
 
 ## Build
 
