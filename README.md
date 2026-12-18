@@ -7,7 +7,7 @@
 
 The SR116 is a €20 ring with a microphone, sensors, Bluetooth and a battery. The hardware is good. What it's missing is software that brings it to life.
 
-Narval replaces the vendor's app and firmware with open ones. Same ring, but now your voice goes wherever you want: your own AI agent, your automations, your rules.
+Narval replaces the vendor's app with an open one and runs on the Custom Narval firmware. Same ring, but now your voice goes wherever you want: your own AI agent, your automations, your rules.
 
 ## Platforms
 
