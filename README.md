@@ -40,7 +40,7 @@ No documentation. No SDK. A factory that said "we make the hardware, you bring t
 
 ### 1. Sending in a probe
 
-The ring speaks Bluetooth, but nothing says what to tell it or what its answers mean. So we sent in a probe: a small read-only script on a Mac that fired one command at a time at a real ring and logged every byte that came back. Command by command, the language appeared. Every message follows the same shape:
+The ring speaks Bluetooth, but nothing says what to tell it or what its answers mean. So I sent in a probe: a small read-only script on a Mac that fired one command at a time at a real ring and logged every byte that came back. Command by command, the language appeared. Every message follows the same shape:
 
 ```
 FE FC | command | total packets | current packet | length | data
@@ -54,7 +54,7 @@ First full test: a 27.6-second note, 1,380 frames, not a single one broken.
 
 ### 3. Trying to dump the firmware
 
-Then came the wall. The ring could record, but it wouldn't stream its own microphone. The answer had to be inside the firmware, so we went after it.
+Then came the wall. The ring could record, but it wouldn't stream its own microphone. The answer had to be inside the firmware, so I went after it.
 
 It was a maze. The factory had no source code. The firmware vendor's update servers had nothing for this model. The chip wouldn't simply hand over its memory. The only way in was a firmware image from a sister model, decrypted and disassembled into tens of thousands of RISC-V instructions, read one function at a time.
 
