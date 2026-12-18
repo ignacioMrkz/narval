@@ -94,9 +94,47 @@ open Anillo.xcodeproj
 
 Replace the `app.anillo.voz116` identifiers in `project.yml` with your own. With a free Apple account, the app expires after 7 days and has to be reinstalled. With [AltStore](https://altstore.io) you can easily renew it from the iPhone itself, no cable needed (AltServer has to be running on a computer on the same Wi-Fi). Close the vendor's app first: both compete for the same recordings.
 
-## Connect your AI
+## Connecting to an agent
 
-Add your webhook URL and key in the app's settings. Each note arrives as JSON, with the transcription in `text` and the key in the `Authorization: Bearer` header.
+Narval sends every note to your agent through a webhook. In the app, go to **Settings**, turn on your bot and paste what it gives you. Tap **Test** to check it works.
+
+### Grok Bot
+
+Send this prompt to Grok Bot:
+
+```
+Create a routine called "Narval" with a webhook trigger. Every time it
+receives a voice note from my ring, read the "text" field, figure out
+what I want (an idea, a task, a reminder or a question) and act on it.
+When you're done, give me the webhook URL and its secret key so I can
+paste them into Narval.
+```
+
+Paste the **URL** and the **key** into Narval.
+
+### MausBot
+
+Send this prompt to your MausBot:
+
+```
+Turn on the Bot API for this bot so my Narval ring can send you voice
+notes. Then give me the full curl command with the address and the
+Bearer key. Every message that arrives from Narval is a voice note:
+figure out what I want and act on it.
+```
+
+Paste the **whole command** into Narval: it pulls out the address and the key by itself. If the bot can't turn on the API itself, do it by hand: bot settings → Advanced → Access → Bot API. If your MausBot is on Tailscale, the iPhone must be connected to it too.
+
+### Any other agent
+
+Any HTTPS webhook works. Each note arrives as a `POST` with JSON, the key in the `Authorization: Bearer` header and an `Idempotency-Key` so a note is never processed twice:
+
+```json
+{ "id": "…", "text": "the transcription", "source": "narval",
+  "recordedAt": "2026-12-18T10:00:00Z", "duration": 12.5 }
+```
+
+Only the text is sent. The audio never leaves your iPhone.
 
 ## License
 
