@@ -7,7 +7,7 @@
 
 The SR116 is a €20 ring with a microphone, sensors, Bluetooth and a battery. The hardware is good. What it's missing is software that brings it to life.
 
-Narval replaces the vendor's app with an open one. Same ring, no firmware changes, but now your voice goes wherever you want: your own AI agent, your automations, your rules.
+Narval replaces the vendor's app and firmware with open ones. Same ring, but now your voice goes wherever you want: your own AI agent, your automations, your rules.
 
 ## Platforms
 
@@ -16,9 +16,9 @@ Narval replaces the vendor's app with an open one. Same ring, no firmware change
 | **iPhone** (iOS 18+) | Open source, build it with Xcode |
 | **Android** | **Coming soon** |
 
-## Custom firmware
+## Custom firmware required
 
-Narval works with the ring's stock firmware. Hold-to-talk with the ring's own microphone, and everything that starts with "Hey Narval", need the Custom Narval firmware: **[flash your ring →](https://github.com/ignacioMrkz/flashing-narval)**
+**NARVAL DOES NOT WORK WITH THE STOCK FIRMWARE.** Flash the Custom Narval firmware on your ring first: **[flash your ring →](https://github.com/ignacioMrkz/flashing-narval)**
 
 ## What it does
 
